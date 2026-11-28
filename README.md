@@ -70,6 +70,8 @@ Detalhes e o padrão para novas features em `CLAUDE.md` (seção "Arquitetura").
    `NEON_CONNECTION_STRING="Host=localhost;Port=5433;Database=bills_dev;Username=postgres;Password=postgres" dotnet ef database update --project src/Data --configuration Release`
 3. Confira `http://localhost:8080/api/v1/health/ready`. `docker compose down` para (mantém os dados; `-v` apaga o volume).
 
+O frontend Angular local (`ng serve`, `http://localhost:4200`) é liberado por CORS via `Cors__AllowedOrigins__0` no `compose.yml`. Para outra origem, altere essa variável — a política continua sem curinga e sem credenciais.
+
 A imagem (`Dockerfile`) usa bases fixadas por digest, roda como usuário não-root e recebe a versão por `--build-arg VERSION=X.Y.Z` (padrão `0.0.0-local`). Para o banco dos testes de integração use `compose.test.yml` (ver `CLAUDE.md` › "Setup local de testes").
 
 **Sem Docker:**

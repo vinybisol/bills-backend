@@ -10,6 +10,8 @@ using Data.Contexts;
 using Domain.Infrastructures;
 using Api.Endpoints;
 using Api.Identity;
+using Api.Cors;
+using Microsoft.AspNetCore.Cors.Infrastructure;
 
 
 var builder = WebApplication.CreateBuilder(args);
@@ -48,6 +50,12 @@ builder.Services
     .ValidateDataAnnotations()
     .ValidateOnStart();
 
+builder.Services
+    .AddOptions<FrontendCorsOptions>()
+    .Bind(builder.Configuration.GetSection(FrontendCorsOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
 // --- Identity services ---
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<ICurrentOwner, CurrentOwner>();
@@ -78,25 +86,21 @@ builder.Services
 
 builder.Services.AddAuthorization();
 builder.Services.AddOpenApi();
-builder.Services.AddCors();
 builder.Services.AddHealthRateLimiting();
 
 RegisterApplications.Register(builder.Services);
 RegisterData.Register(builder.Services);
 
-builder.Services.AddCors(options =>
-{
-    options.AddPolicy("Frontend", policy =>
-    {
-        policy
-            .WithOrigins(
-                "https://bills-261c7.web.app"
-            )
+// --- CORS: only the configured origins (Cors:AllowedOrigins), no wildcard in any environment.
+// No AllowCredentials: the frontend authenticates with a bearer token, not cookies.
+builder.Services.AddCors();
+builder.Services
+    .AddOptions<CorsOptions>()
+    .Configure<Microsoft.Extensions.Options.IOptions<FrontendCorsOptions>>((cors, frontend) =>
+        cors.AddPolicy(FrontendCorsOptions.PolicyName, policy => policy
+            .WithOrigins(frontend.Value.AllowedOrigins)
             .AllowAnyHeader()
-            .AllowAnyMethod()
-            .AllowCredentials(); // somente se usar cookies/autenticação
-    });
-});
+            .AllowAnyMethod()));
 
 var app = builder.Build();
 
@@ -112,20 +116,18 @@ app.UseStatusCodePages();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
-    app.UseCors(builder => builder
-        .AllowAnyOrigin()
-        .AllowAnyMethod()
-        .AllowAnyHeader());
 
     app.Services.CreateScope()
         .ServiceProvider.GetRequiredService<IMigrationService>()
         .RunMigration();
 }
 
+// Before authentication: preflights must not be challenged, and 401/403/429 responses must
+// carry the CORS headers so the browser exposes them to the frontend.
+app.UseCors(FrontendCorsOptions.PolicyName);
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
-app.UseCors("Frontend");
 
 // All endpoints are versioned under /api/v1. See docs/decisoes.md for the versioning decision.
 var v1 = app.MapGroup("/api/v1").RequireAuthorization();

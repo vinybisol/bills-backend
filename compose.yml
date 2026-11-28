@@ -42,6 +42,9 @@ services:
       # Gss Encryption Mode=Disable: the chiseled image has no libgssapi; avoids a startup log line (see #95).
       ConnectionStrings__Neon: "Host=db;Port=5432;Database=bills_dev;Username=postgres;Password=postgres;Gss Encryption Mode=Disable"
       SharedPages__Secret: "local-shared-pages-secret-not-used-anywhere-else"
+      # Origin of the Angular frontend served locally (ng serve). Replaces the production
+      # origin from appsettings.json; the CORS policy itself stays the production one.
+      Cors__AllowedOrigins__0: "http://localhost:4200"
     ports:
       - "8080:8080"
     depends_on:

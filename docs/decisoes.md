@@ -9,7 +9,7 @@ As decisões gerais vivem no repositório de **ADRs** (servidor MCP `adrs`) e s�
 | 1 | Clean Architecture em quatro camadas | `Domain`, `Application`, `Data`, `Api`; dependências para dentro; só `Program.cs` (composition root) referencia `Data`. Testes de arquitetura no CI. | ✅ camadas · ⚠️ testes de arquitetura (#88) |
 | 2 | Result em vez de exceções para falhas esperadas | `Result`/`Result<T>` + `Error { Code, Message, Type }` em `Domain/Abstractions/Result.cs`; exceção só para o inesperado. | ✅ |
 | 3 | Erros em RFC 9457 ProblemDetails | `application/problem+json` com `title`, `status`, `detail`, `code`, `traceId`; 500 genérico. `type` estável por tipo de problema; `instance` por ocorrência. | ✅ parcial · ⚠️ `type`/`instance` (#90) |
-| 4 | Validar a configuração antes do startup terminar | `IOptions<T>` + `ValidateDataAnnotations()` + `ValidateOnStart()` (`FirebaseAuthOptions`, `SharedPagesOptions`, `ConnectionStringsOptions`). | ✅ |
+| 4 | Validar a configuração antes do startup terminar | `IOptions<T>` + `ValidateDataAnnotations()` + `ValidateOnStart()` (`FirebaseAuthOptions`, `SharedPagesOptions`, `ConnectionStringsOptions`, `FrontendCorsOptions`). | ✅ |
 | 5 | Repositórios + Unit of Work | `IXRepository`/`IUnitOfWork` em `Application`, implementação EF em `Data`; repositório não comita. | ✅ |
 | 6 | Migrations no CD, não no startup | `dotnet ef database update` no job de deploy; local = manual. | ⚠️ startup em Development (#87) · bundle/artefato (#83) |
 | 7 | Relógio injetável e fuso de negócio explícito | `TimeProvider` injetado, `FixedTimeProvider` nos testes. Fuso de negócio explícito e borda de expiração definida. | ✅ relógio · ⚠️ fuso/borda (#91) |
