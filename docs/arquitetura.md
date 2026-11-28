@@ -69,6 +69,7 @@ src/
    ├─ Contracts/                  # records de request (e respostas exclusivas da Api)
    ├─ Filters/                    # UserEndpointFilter, CurrentOwner
    ├─ Identity/                   # FirebaseAuthOptions, FirebaseClaims
+   ├─ Cors/                       # FrontendCorsOptions (origens permitidas, Cors:AllowedOrigins)
    └─ Extensions/ResultExtensions.cs    # Result → IResult (ProblemDetails)
 tests/
 ├─ Directory.Build.props          # config comum de testes (NUnit + MTP + coverage)
