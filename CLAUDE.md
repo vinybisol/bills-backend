@@ -127,7 +127,7 @@ Git Flow simplificado: dois branches permanentes e dois tipos de branch curto. S
 5. Implemente, com testes unitários **e** de integração.
 6. Se a mudança for observável pelo consumidor, adicione a entrada em `CHANGELOG.md` › `[Unreleased]`.
 7. Rode `dotnet test` — só prossiga se tudo passar.
-8. Rode a skill `pre-commit-check` (`.claude/skills/pre-commit-check/SKILL.md`) e só commite com o veredito `PRONTO PARA COMMIT`. Use-a também antes de release, hotfix e back-merge.
+8. Rode a skill `pre-commit-check` (`.claude/skills/pre-commit-check/SKILL.md`) e só commite com o veredito `PRONTO PARA COMMIT`. Use-a também antes de release, hotfix e back-merge. Para **executar** a release ou o hotfix (PRs, tag, back-merge e verificação de produção), use a skill `release` (`.claude/skills/release/SKILL.md`).
 9. Faça commit e push da branch.
 10. Abra o PR para `develop` (hotfix: para `main`), com título descritivo no imperativo, referenciando a issue (`Closes #<n>`).
 11. **Pare e aguarde a aprovação humana do PR.** Não faça merge sozinho (o merge de feature é squash).

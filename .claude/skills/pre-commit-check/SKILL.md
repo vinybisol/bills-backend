@@ -114,6 +114,8 @@ Confira só o que o diff toca:
 
 ## 9. Fluxos especiais
 
+> Para **executar** a release/hotfix de ponta a ponta (PRs nas branches protegidas, tag, back-merge, verificação de produção), use a skill `release`. As checagens abaixo continuam valendo como critério.
+
 ### Release (`develop` → `main`) — ADRs 12, 13, 14, 16, 17
 
 1. `[Unreleased]` vazio = nada a liberar; pare.
