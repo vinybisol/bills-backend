@@ -8,10 +8,24 @@ NUnit 4 + NSubstitute + `Assert.That` (modelo de constraints), rodando no **Micr
 |---|---|
 | `global.json` | `"test": { "runner": "Microsoft.Testing.Platform" }`: `dotnet test` usa MTP |
 | `Directory.Packages.props` | versões de todos os pacotes (CPM); `.csproj` não tem `Version=` |
-| `tests/Directory.Build.props` | comum a todos os testes: `net10.0`, `OutputType=Exe`, `EnableNUnitRunner=true`, NUnit, NUnit.Analyzers, NUnit3TestAdapter (runner MTP), `Microsoft.Testing.Extensions.CodeCoverage`, `using NUnit.Framework` |
+| `tests/Directory.Build.props` | comum a todos os testes: `net10.0`, `OutputType=Exe`, `EnableNUnitRunner=true`, NUnit, NUnit.Analyzers, NUnit3TestAdapter (runner MTP), `Microsoft.Testing.Extensions.CodeCoverage`, `Microsoft.Testing.Extensions.GitHubActionsReport` (anotações/resumo no CI), `using NUnit.Framework` |
 | `tests/UnitTests/Directory.Build.props` | importa o anterior e adiciona NSubstitute |
 
-Não há `Microsoft.NET.Test.Sdk`/VSTest, xUnit, Moq nem AutoFixture.
+Não há `Microsoft.NET.Test.Sdk`/VSTest, xUnit, Moq nem AutoFixture. Decisão: ADR 8 (escopo .NET).
+
+## Dados de teste (ADR 8)
+
+- **Bogus** gera dados **incidentais** realistas (nomes de categoria/pessoa, e-mails, valores dentro de faixas explícitas, grafos compostos). ⚠️ Ainda não instalado — pendência #89; até lá, dados montados à mão em `TestSupport/`.
+- Todo valor que **decide** o resultado esperado é explícito: bordas são testadas deliberadamente (ex.: `splitRatio` 0 / 0.5 / 1, ano 1999 / 2000 / 2100 / 2101), nunca deixadas ao acaso.
+- **Seed local** por gerador/teste (`new Faker<T>().UseSeed(n)` / `Randomizer.Seed` local), nunca estado aleatório global compartilhado. Fixe a data de referência (`FixedTimeProvider`) quando a geração depende do "agora".
+- Entidades sempre pelas factories públicas (`Create`/`Provision`) — nada de burlar invariantes.
+- Só dados sintéticos; nunca copie dados de produção.
+- NSubstitute é para comportamento de dependências; Bogus é para dados. Não misture os papéis.
+- Tempo (ADR 7): teste viradas de dia/mês e a igualdade exata com o instante de expiração.
+
+## Testes de arquitetura (ADR 1)
+
+A ADR 1 exige testes automatizados no CI garantindo: `Domain` sem dependência de outras camadas/EF/ASP.NET; `Application` sem `Api`/`Data`/EF/ASP.NET; `Data` sem `Api`; endpoints sem acesso a `Data` (só `Program.cs` como composition root). ⚠️ Ainda não existem — pendência #88.
 
 ## Estrutura
 
@@ -116,7 +130,7 @@ Nunca adicione `[SetUp]` que reseta o banco nem `[Parallelizable]` no projeto de
 
 ## Banco para integração
 
-Precisa de um PostgreSQL com o banco `bills_test`. A connection string vem de `ConnectionStrings:NeonTest` (user-secrets do projeto `tests/IntegrationTests/Api.IntegrationTests` ou a variável `ConnectionStrings__NeonTest`). Passo a passo em `CLAUDE.md` › Setup local de testes. No CI, um service container `postgres:16`.
+Precisa de um PostgreSQL com o banco `bills_test`. A connection string vem de `ConnectionStrings:Neon`: localmente do arquivo git-ignored `tests/IntegrationTests/Api.IntegrationTests/appsettings.Testing.Local.json` (modelo em `appsettings.Testing.Local.example.json`); no CI da variável `ConnectionStrings__Neon`, que sobrescreve o arquivo. Passo a passo em `CLAUDE.md` › Setup local de testes (localmente: `docker compose -f compose.test.yml up -d`). No CI, um service container `postgres:16`.
 
 ## Comandos
 
@@ -129,3 +143,16 @@ dotnet test --project <proj> -- --coverage --coverage-output-format cobertura  #
 ```
 
 Com MTP, use sempre `--project` ao filtrar. `dotnet test --filter` sem `--project` roda na solução inteira e falha nos projetos em que nenhum teste corresponde ao filtro ("Zero tests ran", exit code 8).
+
+## CI (`.github/workflows/ci.yml`)
+
+Roda em todo PR (qualquer branch de destino) e é chamado pelos CDs antes do deploy. Jobs:
+
+| Job | O que faz |
+|---|---|
+| `Build & Unit tests` | build da solução + os 4 projetos unitários com coverage (cada um roda mesmo se outro falhar). Em paralelo com o de integração. |
+| `Integration tests` | `Api.IntegrationTests` contra um service container `postgres:16`, com coverage. |
+| `Coverage` | junta as coberturas (ReportGenerator, excluindo `UnitTestCommon`), **falha se a cobertura de linhas < 80%**, escreve a tabela por classe no resumo da execução e publica o relatório HTML (com as **linhas não cobertas**) como artefato `coverage-report`. |
+| `CI result` | sempre roda; resumo ✅/❌ por job e etapa; falha se algo falhou. **É o check a marcar como obrigatório** na proteção de branch. |
+
+Erros de compilação viram anotações na linha (problem matcher do `setup-dotnet`); testes que falham também, além de um resumo por projeto no run (`Microsoft.Testing.Extensions.GitHubActionsReport`, ativado com `--report-gh`). Por isso o CI executa o binário de cada projeto de teste (`dotnet <proj>.dll`) em vez de `dotnet test`: pelo `dotnet test` as anotações não chegam ao log.

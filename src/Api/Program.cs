@@ -10,6 +10,8 @@ using Data.Contexts;
 using Domain.Infrastructures;
 using Api.Endpoints;
 using Api.Identity;
+using Api.Cors;
+using Microsoft.AspNetCore.Cors.Infrastructure;
 
 
 var builder = WebApplication.CreateBuilder(args);
@@ -29,7 +31,7 @@ builder.Services.AddProblemDetails(o => o.CustomizeProblemDetails = ctx =>
     ctx.ProblemDetails.Extensions["traceId"] = Activity.Current?.Id ?? ctx.HttpContext.TraceIdentifier;
 });
 
-// --- Configuration: Firebase (strongly-typed, validated on startup) ---
+// --- Configuration: IOptions (strongly-typed, validated on startup) ---
 builder.Services
     .AddOptions<FirebaseAuthOptions>()
     .Bind(builder.Configuration.GetSection(FirebaseAuthOptions.SectionName))
@@ -39,6 +41,18 @@ builder.Services
 builder.Services
     .AddOptions<SharedPagesOptions>()
     .Bind(builder.Configuration.GetSection(SharedPagesOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+builder.Services
+    .AddOptions<ConnectionStringsOptions>()
+    .Bind(builder.Configuration.GetSection(ConnectionStringsOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+builder.Services
+    .AddOptions<FrontendCorsOptions>()
+    .Bind(builder.Configuration.GetSection(FrontendCorsOptions.SectionName))
     .ValidateDataAnnotations()
     .ValidateOnStart();
 
@@ -72,27 +86,21 @@ builder.Services
 
 builder.Services.AddAuthorization();
 builder.Services.AddOpenApi();
-builder.Services.AddCors();
-
-var options = builder.Configuration.Get<AppSettings>()
-    ?? throw new Exception();
+builder.Services.AddHealthRateLimiting();
 
 RegisterApplications.Register(builder.Services);
-RegisterData.Register(builder.Services, options);
+RegisterData.Register(builder.Services);
 
-builder.Services.AddCors(options =>
-{
-    options.AddPolicy("Frontend", policy =>
-    {
-        policy
-            .WithOrigins(
-                "https://bills-261c7.web.app"
-            )
+// --- CORS: only the configured origins (Cors:AllowedOrigins), no wildcard in any environment.
+// No AllowCredentials: the frontend authenticates with a bearer token, not cookies.
+builder.Services.AddCors();
+builder.Services
+    .AddOptions<CorsOptions>()
+    .Configure<Microsoft.Extensions.Options.IOptions<FrontendCorsOptions>>((cors, frontend) =>
+        cors.AddPolicy(FrontendCorsOptions.PolicyName, policy => policy
+            .WithOrigins(frontend.Value.AllowedOrigins)
             .AllowAnyHeader()
-            .AllowAnyMethod()
-            .AllowCredentials(); // somente se usar cookies/autenticação
-    });
-});
+            .AllowAnyMethod()));
 
 var app = builder.Build();
 
@@ -108,25 +116,25 @@ app.UseStatusCodePages();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
-    app.UseCors(builder => builder
-        .AllowAnyOrigin()
-        .AllowAnyMethod()
-        .AllowAnyHeader());
 
-    var migrationService = app.Services.CreateScope()
-        .ServiceProvider.GetRequiredService<IMigrationService>();
-    migrationService.RunMigration(options);
+    app.Services.CreateScope()
+        .ServiceProvider.GetRequiredService<IMigrationService>()
+        .RunMigration();
 }
 
+// Before authentication: preflights must not be challenged, and 401/403/429 responses must
+// carry the CORS headers so the browser exposes them to the frontend.
+app.UseCors(FrontendCorsOptions.PolicyName);
 app.UseAuthentication();
 app.UseAuthorization();
-app.UseCors("Frontend");
+app.UseRateLimiter();
 
 // All endpoints are versioned under /api/v1. See docs/decisoes.md for the versioning decision.
 var v1 = app.MapGroup("/api/v1").RequireAuthorization();
 
 v1.MapUserEndpoints()
     .MapCategoryEndpoints()
+    .MapHealthEndpoints()
     .MapPersonEndpoints()
     .MapIncomeEndpoints()
     .MapBillEndpoints()

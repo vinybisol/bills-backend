@@ -21,3 +21,6 @@ coverage*.json
 *.env
 secrets.json
 appsettings.*.Local.json
+# Per-environment API settings are created locally from the *.example.json templates.
+src/Api/appsettings.Development.json
+src/Api/appsettings.Production.json
