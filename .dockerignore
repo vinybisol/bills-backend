@@ -19,5 +19,6 @@ compose*.yml
 .env
 *.env
 **/appsettings.Development.json
+**/appsettings.Production.json
 **/appsettings.*.Local.json
-**/appsettings-exemple.json
+**/appsettings.*.example.json

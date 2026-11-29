@@ -17,6 +17,9 @@ public sealed class CustomWebApplicationFactory : WebApplicationFactory<Program>
 {
     private const string LocalSettingsFileName = "appsettings.Testing.Local.json";
 
+    /// <summary>The only CORS origin allowed by the test host (<c>Cors:AllowedOrigins</c>).</summary>
+    public const string AllowedOrigin = "https://frontend.example.com";
+
     private string _testConnectionString = null!;
 
     /// <summary>Resolved Npgsql connection string for the test database.</summary>
@@ -49,6 +52,7 @@ public sealed class CustomWebApplicationFactory : WebApplicationFactory<Program>
             {
                 ["Firebase:ProjectId"] = TestTokens.ProjectId,
                 ["SharedPages:Secret"] = TestTokens.ProjectId,
+                ["Cors:AllowedOrigins:0"] = AllowedOrigin,
             });
         });
 
