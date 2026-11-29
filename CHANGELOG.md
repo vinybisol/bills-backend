@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-28
+
 ### Fixed
 
 - `GET /api/v1/bills/shared`: token malformado ou com assinatura inválida passa a retornar 400 (`Error.Validation`) e token expirado 403 (`Error.Forbidden`), em vez de 500.
@@ -21,5 +23,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Respostas 401/403/429 e preflights do navegador passam a trazer os cabeçalhos de CORS, em vez de aparecerem no frontend como erro de CORS.
 
-[Unreleased]: https://github.com/vinybisol/bills-backend/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/vinybisol/bills-backend/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/vinybisol/bills-backend/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/vinybisol/bills-backend/releases/tag/v0.1.0
