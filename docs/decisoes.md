@@ -7,7 +7,7 @@ As decisões gerais vivem no repositório de **ADRs**, acessível pelo MCP `adrs
 | ADR | Decisão | Aplicação e estado atual |
 |---|---|---|
 | 1 | Clean Architecture | Quatro camadas; [arquitetura](arquitetura.md). Testes de dependências e orquestração de `SharedBillsEndpoint` pendentes (#88). |
-| 2 | Result para falhas esperadas | `Domain/Abstractions/Result.cs` e serviços de Application. Tratamento de tokens inválidos ainda requer revisão; ver triagem abaixo. |
+| 2 | Result para falhas esperadas | `Domain/Abstractions/Result.cs` e serviços de Application. |
 | 3 | Erros em RFC 9457 ProblemDetails | [Contrato HTTP](api.md). Alinhamento de `type`/`instance`/`code` pendente (#90); readiness e diagnóstico Development também precisam de triagem. |
 | 4 | Configuração validada no startup | `IOptions<T>` validado na subida. Chaves e modelos por ambiente no [README](../README.md). |
 | 5 | Repositórios e Unit of Work | Contratos em Application, implementação EF em Data; serviço controla o commit. |
@@ -66,7 +66,6 @@ Achados da revisão documental, **sem issue vinculada nesta revisão**. Não sã
 | Banco-alvo do tooling (ADRs 4 e 6) | `AppDbContextFactory` sobrescreve a conexão em Debug para `bills_test`. O procedimento local usa Release e conexão explícita; remover o override exige mudança de código separada. |
 | Readiness (ADR 3) | `HealthEndpoints` devolve relatório JSON no 503, não ProblemDetails. Resolver o contrato sem declarar isso uma exceção normativa. |
 | Diagnóstico em Development (ADR 3) | `Program.cs` habilita a página de exceção pelo ambiente, sem o opt-in restrito exigido pela ADR. A regra continua sendo resposta segura por padrão. |
-| Tokens inválidos (ADRs 2 e 3) | `SharedPagesTokenService` usa `Error.InvalidOperation` em falhas esperadas e pode lançar ao decodificar tokens; há caminhos que viram 500. Definir e testar os status/códigos apropriados. |
 | Garantias de domínio e persistência | Precisão, checks e FKs antes prometidos pelo DDL manual não correspondem integralmente às migrations; congelamento é protegido nos serviços/cálculos, não em todos os métodos das entidades. Avaliar garantias faltantes sem tratar resumo documental como prova de enforcement. |
 
 ## Release e manutenção
