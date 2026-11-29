@@ -19,8 +19,8 @@ Clean Architecture em 4 projetos. Dependências apontam **para dentro**:
 - `Domain` não depende de nenhum projeto.
 - `Application` depende só de `Domain`. Não conhece EF Core nem HTTP.
 - `Data` implementa as abstrações de `Application` (repositórios, `IUnitOfWork`).
-- `Api` depende de `Application`. Só o `Program.cs` (composition root) usa `Data`, para registrar DI. (Hoje também roda `IMigrationService` em Development, o que a ADR 6 proíbe — pendência #87.)
-- Regras verificadas por testes de arquitetura no CI, exigidos pela ADR 1 (pendência #88).
+- `Api` referencia `Application` e `Data`; o uso de `Data` fica no `Program.cs` (composition root), para registrar DI. (Hoje também roda `IMigrationService` em Development, o que a ADR 6 proíbe — pendência #87.)
+- A ADR 1 exige verificação por testes de arquitetura no CI; a implementação dessa garantia está pendente (#88). A orquestração atual no `SharedBillsEndpoint` também é legado dessa pendência, não padrão para novas features.
 
 Por quê: ver `docs/decisoes.md` (índice das ADRs; ADR 1 = Clean Architecture, ADRs 2/3/9 = contrato HTTP).
 
@@ -80,20 +80,21 @@ tests/
 ## Fluxo de uma requisição
 
 ```
-HTTP ──► ExceptionHandler* ──► StatusCodePages ──► JwtBearer (Firebase) ──► UserEndpointFilter ──► Endpoint ──► XService ──► IXRepository ──► AppDbContext
-                                      │                                  │
-                                      │ provisiona app_user (JIT)        │ Result<T>
-                                      │ ICurrentOwner.SetCurrentOwnerId  ▼
-                                      └────────────────────────── ResultExtensions.ToHttpResult ──► resposta
+HTTP ──► ExceptionHandler* ──► StatusCodePages ──► autenticação/autorização
+     ──► UserEndpointFilter (provisiona app_user e define owner)
+     ──► Endpoint ──► XService ──► IXRepository ──► AppDbContext
+                         └── Result<T> ──► Endpoint/ToHttpResult ──► resposta
 ```
 
-0. **Erros → ProblemDetails** (`Program.cs`): `AddProblemDetails` preenche `instance` (caminho) e `traceId` em todo `ProblemDetails`. `UseExceptionHandler()` (*só fora de Development*; em Development fica a página de exceção do desenvolvedor) transforma exceção não tratada em 500 `ProblemDetails` sem stack trace. `UseStatusCodePages()` (antes da autenticação) dá corpo `ProblemDetails` a 4xx/5xx sem corpo: 401 do `JwtBearer`/`UserEndpointFilter`, 404 de rota, 405, 415 e 400 de binding (JSON malformado, enum desconhecido).
+O diagrama resume uma rota autenticada com provisioning; omite CORS e rate limiting. Health anônimo não provisiona usuário. No compartilhamento anônimo, o endpoint hoje define o owner após validar o link e chama `ReceivablesService` (#88).
+
+0. **Erros → ProblemDetails** (`Program.cs`): `AddProblemDetails` preenche `instance` (caminho) e `traceId`. `UseExceptionHandler()` (*só fora de Development*) trata exceções; `UseStatusCodePages()` dá corpo aos erros sem resposta própria. Formato, diagnóstico Development e demais desvios atuais estão em [API — Contrato de erro](api.md#contrato-de-erro-rfc-9457).
 1. **Autenticação**: `JwtBearer` valida o token do Firebase (issuer/audience do projeto). Todo o grupo `/api/v1` exige autorização, exceto rotas marcadas `AllowAnonymous`.
 2. **`UserEndpointFilter`**: lê o `firebase_uid` das claims, chama `IUserProvisioningService.GetOrCreateAsync` (cria o `app_user` no primeiro acesso) e grava o id interno em `ICurrentOwner`. Sem uid → 401. É o **único** lugar da Api que lê claims.
 3. **Endpoint**: recebe request, serviço e `CancellationToken`; chama o serviço e devolve `result.ToHttpResult()` (ou `Results.Created` na criação).
-4. **Serviço** (`Application`): valida a entrada, aplica as regras de negócio e usa as entidades e `Domain/Calculations`. Retorna `Result`/`Result<T>`, nunca lança exceção por erro de negócio. Grava via `IUnitOfWork.SaveChangesAsync`.
+4. **Serviço** (`Application`): deve validar a entrada, aplicar as regras de negócio usando entidades e `Domain/Calculations` e retornar `Result`/`Result<T>`, sem lançar exceção por erro de negócio. Grava via `IUnitOfWork.SaveChangesAsync`. O tratamento atual de tokens inválidos ainda pode resultar em 500; ver débitos em [decisões](decisoes.md).
 5. **Repositório** (`Data`): consultas EF. O `AppDbContext` aplica filtro global `OwnerId == ICurrentOwner.Id` (e `Active` nos moldes/cadastros). Consultas de leitura podem projetar direto para DTO.
-6. **`UnitOfWork`** traduz violação de UNIQUE do Postgres (`23505`) em `UniqueConstraintViolationException`, que o serviço converte em 409.
+6. **`UnitOfWork`** traduz violação de UNIQUE do Postgres (`23505`) em `UniqueConstraintViolationException`. O serviço deve tratar o conflito esperado; projeção e criação de lançamentos já o convertem em 409. A tradução no `UnitOfWork` não garante, sozinha, resposta 409 para toda escrita.
 
 > ⚠️ `IgnoreQueryFilters()` desliga **todos** os filtros globais da consulta, inclusive o de owner. Quando for necessário (ex.: resolver nome de molde/pessoa desativado), filtre `OwnerId` explicitamente.
 
@@ -114,7 +115,7 @@ HTTP ──► ExceptionHandler* ──► StatusCodePages ──► JwtBearer (
 | Exceção não tratada (exception handler, fora de Development) | 500 `ProblemDetails` genérico |
 | 4xx/5xx sem corpo do framework (status code pages) | `ProblemDetails` com o status |
 
-Todas as respostas de erro são RFC 9457 (`application/problem+json`, ADR 3): `title` = título padrão do status, `detail` = mensagem do erro, extensão `code` = código do erro (`Error.Code`), `instance` = caminho, `traceId` = id de correlação; `ValidationProblem` também tem `errors` por campo (e `code` = `Error.Validation`). A ADR 3 pede `type` estável por tipo de problema e `instance` por ocorrência (não a rota) — pendência #90. Contrato completo em `docs/api.md` › "Contrato de erro".
+Esta tabela descreve o adaptador e os middlewares, não garante conformidade de toda resposta. Readiness 503 ainda devolve relatório JSON, divergindo da ADR 3; diagnóstico Development e tratamento de tokens inválidos também têm débitos em [decisões](decisoes.md). Campos públicos, códigos e adequação de `type`/`instance` (#90): [API — Contrato de erro](api.md#contrato-de-erro-rfc-9457).
 
 ## Mapa das features
 
@@ -124,7 +125,8 @@ Todas as respostas de erro são RFC 9457 (`application/problem+json`, ADR 3): `t
 | Health (readiness) | `HealthEndpoints` (anônimo) | `HealthService` | `HealthRepository` |
 | Categorias | `CategoryEndpoints` | `CategoryService` | `CategoryRepository` |
 | Pessoas | `PersonEndpoints` | `PersonService` | `PersonRepository` |
-| Links de acesso | `PersonAccessLinksEndpoint`, `SharedBillsEndpoint` (anônimo) | `PersonAccessLinksService` | `PersonAccessLinksRepository`, `PersonRepository` |
+| Links de acesso | `PersonAccessLinksEndpoint` | `PersonAccessLinksService`, `SharedPagesTokenService` | `PersonAccessLinksRepository`, `PersonRepository` |
+| Recebíveis compartilhados | `SharedBillsEndpoint` (anônimo, orquestração legada #88) | `PersonAccessLinksService`, `SharedPagesTokenService`, `ReceivablesService` | `PersonAccessLinksRepository`, `BillEntryRepository` |
 | Receitas (molde) | `IncomeEndpoints` | `IncomeService` | `IncomeRepository` |
 | Contas (molde), recálculo, histórico | `BillEndpoints` | `BillService` | `BillRepository`, `BillEntryRepository` |
 | Projeção anual | `ProjectionEndpoints` | `ProjectionService` | `BillRepository`, `IncomeRepository`, `BillEntryRepository`, `IncomeEntryRepository` |

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Api.Contracts;
 using Api.IntegrationTests.TestSupport;
+using Application.Abstractions.Services;
 using Application.DTOs.Services;
 using Application.DTOs.Services.PesonAccess;
 using Microsoft.Extensions.DependencyInjection;
@@ -75,6 +76,78 @@ public sealed class SharedBillsEndpointTests : IntegrationTestBase
             var month = timeProvider.GetUtcNow().Month;
             Assert.That(bills.Month, Is.EqualTo(month));
         }
+    }
+
+    [TestCase("a.b")]
+    [TestCase("e30.zz")]
+    [TestCase("e30.00")]
+    public async Task GetSharedBills_MalformedToken_ReturnsBadRequest(string token)
+    {
+        // Act
+        using var response = await Client.GetAsync($"{URL}?token={Uri.EscapeDataString(token)}");
+
+        // Assert
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+    }
+
+    [Test]
+    public async Task GetSharedBills_ExpiredToken_ReturnsForbidden()
+    {
+        // Arrange
+        var tokenService = Factory.Services.GetRequiredService<ISharedPagesTokenService>();
+        var timeProvider = Factory.Services.GetRequiredService<TimeProvider>();
+        var token = tokenService.Issue(1, timeProvider.GetUtcNow().AddMinutes(-1)).Value.Token;
+
+        // Act
+        using var response = await Client.GetAsync($"{URL}?token={token}");
+
+        // Assert
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+    }
+
+    [Test]
+    public async Task GetSharedBills_RevokedToken_ReturnsForbidden()
+    {
+        // Arrange
+        using var client = CreateAuthenticatedClient();
+        var person = await CreatePersonAsync(client);
+        var token = await CreateTokenAsync(client, person.Id);
+        using var linksRes = await client.GetAsync("/api/v1/persons/access-links");
+        var links = await linksRes.Content.ReadFromJsonAsync<List<PesonAccessLinkDto>>();
+        Assert.That(links, Is.Not.Null.And.Count.EqualTo(1));
+        using var revokeRes = await client.PutAsync($"/api/v1/persons/access-links/{links![0].Id}/revoke", null);
+        Assert.That(revokeRes.StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
+
+        // Act
+        using var response = await Client.GetAsync($"{URL}?token={token}");
+
+        // Assert
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
+    }
+
+    [Test]
+    public async Task GetSharedBills_ValidTokenWithoutAuthentication_ReturnsOk()
+    {
+        // Arrange
+        using var client = CreateAuthenticatedClient();
+        var person = await CreatePersonAsync(client);
+        var token = await CreateTokenAsync(client, person.Id);
+
+        // Act
+        using var response = await Client.GetAsync($"{URL}?token={token}");
+
+        // Assert
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+    }
+
+    private static async Task<string> CreateTokenAsync(HttpClient client, long personId)
+    {
+        using var response = await client.PostAsJsonAsync(
+            "/api/v1/persons/access-links", new CreateAccessLinkRequest(personId, null));
+        Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        var body = await response.Content.ReadFromJsonAsync<CreatePesonAccessLinkDto>();
+        Assert.That(body, Is.Not.Null);
+        return body!.Token;
     }
 
     private static async Task<PersonDto> CreatePersonAsync(HttpClient client)

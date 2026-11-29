@@ -1,13 +1,15 @@
 # API — Endpoints
 
-Todos os endpoints vivem sob o prefixo **`/api/v1`**. Todos exigem `Authorization: Bearer <firebase-jwt>`. `owner_id` resolvido do token (exceções anônimas: `GET /bills/shared` e `GET /health/live`/`GET /health/ready`, ver "Infra" e "Links de acesso"). Derivados (`effective`, `myShare`, `receivable`) calculados na resposta, não persistidos.
+Os endpoints descritos aqui vivem sob o prefixo **`/api/v1`** e exigem `Authorization: Bearer <firebase-jwt>`, salvo as rotas anônimas de compartilhamento e health indicadas abaixo. Nas rotas autenticadas, `owner_id` é resolvido a partir da identidade Firebase; no compartilhamento, a partir do link validado. Derivados (`effective`, `myShare`, `receivable`) são calculados na resposta, não persistidos.
 
-Camadas e fluxo da requisição (filtro → serviço → repositório): ver `docs/arquitetura.md`. Mapeamento padrão `Result` → HTTP: 400 `ValidationProblem`, 404/409 `ProblemDetails`, listas vazias → 204, criação → 201 + `Location`. Exceção: `GET /api/v1/bills/shared`, `GET /api/v1/health/live` e `GET /api/v1/health/ready` são **anônimos** (ver "Links de acesso" e "Infra").
+Camadas, fluxo da requisição e adaptador `Result` → HTTP: ver [arquitetura](arquitetura.md). Este documento distingue o comportamento atual dos débitos de implementação; as [ADRs](decisoes.md) continuam sendo a regra.
 
-> ⚠️ **Mudança planejada (ADR 9, #86):** a regra é que coleção bem-sucedida responda **200 com o array, inclusive vazio (`[]`)**, nunca 204. Este documento descreve o comportamento **atual** (204 para lista vazia nos itens marcados "204 se vazia"); quando a #86 for entregue, todos passam a 200 `[]` de uma vez (breaking change para o frontend). Endpoints novos já nascem com 200 `[]`.
+> ⚠️ **Mudança planejada (ADR 9, #86):** a regra é que coleção bem-sucedida responda **200 com o array, inclusive vazio (`[]`)**, nunca 204. Este documento descreve o comportamento **atual** (204 para lista vazia nos itens marcados "204 se vazia"); quando a #86 for entregue, todos passam a 200 `[]` de uma vez (breaking change para o frontend). Endpoints novos devem nascer com 200 `[]`.
 
 ## Contrato de erro (RFC 9457)
-**Toda** resposta de erro (4xx/5xx) é `Content-Type: application/problem+json` no formato [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) — sejam erros de serviço, do framework ou exceções não tratadas.
+A ADR 3 exige `Content-Type: application/problem+json` no formato [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) para erros 4xx/5xx. O adaptador de resultados e os middlewares implementam esse formato, mas há desvios atuais: readiness 503 ainda retorna relatório JSON e Development mantém o diagnóstico de exceções do framework. Não são exceções normativas; ver pendências em [decisões](decisoes.md).
+
+Campos dos `ProblemDetails` emitidos atualmente:
 
 | Campo | Conteúdo |
 |---|---|
@@ -18,17 +20,16 @@ Camadas e fluxo da requisição (filtro → serviço → repositório): ver `doc
 | `instance` | Caminho da requisição (ex.: `/api/v1/persons/access-links/42/revoke`). |
 | `traceId` | Id de correlação (W3C `Activity.Id`, ou `HttpContext.TraceIdentifier`) — use para achar a requisição nos logs. |
 | `code` | Código estável do erro para o cliente (ex.: `Error.NotFound`, `Error.Conflict`, `BillEntry.Frozen`, `Error.Validation`). Só em erros vindos dos serviços. |
-| `errors` | Só no 400 de validação (`ValidationProblem`): `{ "<campo>": ["mensagem", ...] }`. |
+| `errors` | Só no 400 de validação (`ValidationProblem`): mapa de mensagens por chave. Normalmente é o campo; no token ausente, hoje é `Error.Validation` (ver "Links de acesso"). |
 
-- Erros do framework também têm corpo `ProblemDetails` (antes vinham **sem corpo**): 401 sem token/token inválido, 404 de rota inexistente, 405 método não suportado, 415 content-type não suportado e 400 de JSON malformado / enum desconhecido no binding.
-- 500 (exceção não tratada) → `ProblemDetails` genérico, **sem** mensagem de exceção nem stack trace (fora de Development; em Development continua a página de exceção do desenvolvedor).
-- ⚠️ **Breaking change para o frontend**: `title` deixou de ser o código do erro — leia o código em `code`.
+- Fora de Development, erros sem corpo do framework recebem `ProblemDetails`: 401 sem JWT/JWT inválido, 404 de rota inexistente, 405 método não suportado, 415 content-type não suportado e 400 de JSON malformado / enum desconhecido no binding.
+- 500 por exceção não tratada → `ProblemDetails` genérico, **sem** mensagem de exceção nem stack trace fora de Development. O diagnóstico em Development pode produzir resposta diferente, inclusive em falhas de binding; é um desvio pendente, não um contrato alternativo autorizado.
 - Clientes decidem por `type`/`code`, nunca por `title`/`detail`, e devem tolerar extensões desconhecidas (ADR 3).
 - ⚠️ **Alinhamento pendente com a ADR 3 (#90):** `type` deve ser um URI estável e documentado por tipo de problema da aplicação (hoje é o default do ASP.NET por status); `instance`, quando presente, deve identificar a ocorrência sem expor partes sensíveis da URL (hoje é o caminho da rota); erros do framework e 500 devem ter `code` controlado.
 
 ## Infra
 - `GET /api/v1/health` → resolve/provisiona o app_user e confirma liveness autenticada.
-- `GET /api/v1/health/live` — **anônimo** (sem JWT, não desafia mesmo com token inválido). Sempre 200: `{"status": "healthy"}`. Uso: liveness probe (ex.: Azure App Service health check).
+- `GET /api/v1/health/live` — **anônimo** (sem JWT, não desafia mesmo com token inválido). 200: `{"status": "healthy"}`, sujeito ao rate limit abaixo. Uso: liveness probe (ex.: Azure App Service health check).
 - `GET /api/v1/health/ready` — **anônimo**. Verifica conectividade com o PostgreSQL e migrations pendentes. Corpo:
   ```json
   {
@@ -40,7 +41,7 @@ Camadas e fluxo da requisição (filtro → serviço → repositório): ver `doc
     ]
   }
   ```
-  200 quando `status` é `healthy` ou `degraded` (migrations pendentes); **503** quando `status` é `unhealthy` (banco inacessível). A resposta nunca expõe mensagem de exceção, connection string, host ou nome de migration — só descrições fixas e genéricas (ex.: `"Database unreachable."`, `"Pending migrations detected."`).
+  200 quando `status` é `healthy` ou `degraded` (migrations pendentes); **503** quando `status` é `unhealthy` (banco inacessível). **Hoje o 503 também usa esse relatório, com `application/json`, divergindo da ADR 3** — alinhamento pendente em [decisões](decisoes.md). O relatório não expõe mensagem de exceção, connection string, host ou nome de migration — só descrições fixas e genéricas (ex.: `"Database unreachable."`, `"Pending migrations detected."`).
 - **Rate limit** (`/health/live` e `/health/ready`): janela fixa de **10 requisições por minuto**, compartilhada pelas duas rotas e global por instância (não por cliente). Excedeu → **429** `ProblemDetails` com header `Retry-After` (segundos). Política `health` registrada em `HealthEndpoints.AddHealthRateLimiting`. O `GET /api/v1/health` autenticado não é limitado. Configure o monitor/probe para no máximo ~1 chamada a cada 6 s.
 - **Readiness × liveness (ADR 10):** liveness não depende de serviço externo (queda do banco não deve reiniciar o processo); readiness reflete as dependências **críticas** — hoje só o PostgreSQL. Migration pendente é `degraded`, não falha. Os checks são leves, com timeout e sem efeito colateral (nunca aplicam migration). Dependência externa nova deve ser classificada (crítica/opcional) aqui. O CD hoje faz smoke test de `/live` e `/ready` **depois** do deploy; o gate antes de receber tráfego está pendente (#85).
 - **Versão (ADR 19, pendente #82):** a versão injetada pelo build (ex.: `0.2.0+e4f5a6b`, `0.2.0-dev.15+a1b2c3d`) será exposta no health; build local sem versão reporta um placeholder.
@@ -69,13 +70,19 @@ Camadas e fluxo da requisição (filtro → serviço → repositório): ver `doc
   - `categoryId`/`personId` inexistente, inativo ou de outro owner → 404 (ProblemDetails) em POST/PUT.
 
 ## Links de acesso (Fase 2, parcial)
-Link compartilhável que dá a uma pessoa acesso de leitura ao que ela deve. Só o **hash SHA-256** do segredo é persistido (`person_access_link.token_hash`); o token em claro só aparece na resposta da criação.
-- `POST /api/v1/persons/access-links` {id: personId} → 200 {id, token}. `token` = Base64Url de `{personId, token}`. 400 se `id ≤ 0`; 404 se a pessoa não existe/inativa/de outro owner; 409 se a pessoa já tem link.
-- `PUT /api/v1/persons/access-links/{id}/revoke` → 204; desativa o link e grava `revoke_at`. 404 se não existe/de outro owner.
-- `GET /api/v1/bills/shared?token=` — **anônimo** (sem JWT). 400 `ValidationProblem` com `errors.token` se `token` ausente/vazio/só espaços (validado no `PersonAccessLinksService`; antes era texto puro); senão 200 com `true` (token válido) ou `false` (inválido/malformado/inexistente). Por enquanto só valida o token; ainda não devolve as contas.
+Link compartilhável para leitura dos recebíveis de uma pessoa. O token completo só é devolvido na criação: payload JSON com `PersonId`, `TokenId` e `ExpiresAt`, codificado em Base64Url, seguido de `.` e assinatura HMAC-SHA256 em hexadecimal. O banco guarda `token_id`, expiração e revogação, **não** hash do token nem o token completo. Clientes devem tratar o token como opaco.
+- `POST /api/v1/persons/access-links` {personId, expiresAt?} → 200 {token}, sem `Location`. `expiresAt` é um instante opcional. 400 `ProblemDetails` (`Error.Validation`) se `personId ≤ 0` ou expiração informada não for futura; 404 se a pessoa não existe/inativa/de outro owner. **São permitidos múltiplos links por pessoa**, sem 409 por esse motivo.
+- `GET /api/v1/persons/access-links` → 200 [{id, personName, expiresAt, revokeAt}] ou **204 se vazia** (#86). Lista do owner, ordenada por `personId`, limitada atualmente a 1000 registros; não filtra por expiração/revogação. A resolução da pessoa usa seu filtro de ativo.
+- `PUT /api/v1/persons/access-links/{id}/revoke` → 204; grava `revoke_at`, sem campo `active`. Repetir a revogação é idempotente. 404 se o link não existe/de outro owner.
+- `GET /api/v1/bills/shared?token=` — **anônimo** (sem JWT). Com link válido, retorna 200 com o objeto de recebíveis mensais descrito em "A receber", restrito à pessoa do link (não booleano). O owner vem do registro do link. O mês corrente é obtido hoje em UTC; adequação à ADR 7 pendente em #91.
+  - Ausente/vazio/só espaços → 400 `ValidationProblem` com `errors["Error.Validation"]`, **não** `errors.token`.
+  - Token sem as duas partes esperadas → 400 `ProblemDetails` (`Error.Validation`); token validado sem registro correspondente → 404; link revogado → 403.
+  - Token malformado (Base64Url/hexadecimal/JSON inválidos) ou com assinatura inválida → 400 `ProblemDetails` (`Error.Validation`); token expirado → 403 (`Error.Forbidden`). Não há contrato `200 false` para token inválido. Expiração ainda comparada em UTC (#91).
+
+O vínculo por login ainda não está implementado. A orquestração no `SharedBillsEndpoint` é legado pendente de adequação arquitetural (#88), não modelo para endpoints novos.
 
 ## Projeção
-- `POST /api/v1/projection/{year}` → gera 12 entries por molde **recorrente ativo** (bills e incomes; `one_off` e moldes desativados são ignorados). Cada entry leva **snapshot** de `plannedAmount` (e, em bills, `splitRatioSnapshot`/`personId`) — nunca referência ao molde. Idempotente: meses que já têm entry (por molde + ano + mês) são pulados; entries existentes (inclusive pagas) nunca são alteradas. Contrato padronizado (Result → HTTP):
+- `POST /api/v1/projection/{year}` → completa os 12 meses de entries por molde **recorrente ativo** (bills e incomes; `one_off` e moldes desativados são ignorados). Cada entry mantém o identificador do molde e leva **cópias** de `plannedAmount` (e, em bills, `splitRatioSnapshot`/`personId`), sem depender de leituras dinâmicas desses valores do molde. Idempotente: meses que já têm entry (por molde + ano + mês) são pulados; entries existentes (inclusive pagas) nunca são alteradas. Contrato padronizado (Result → HTTP):
   - 200 {year, billEntriesCreated, incomeEntriesCreated, skipped} (também quando nada é criado).
   - 400 ValidationProblem com `errors.year` se `year` fora de **2000–2100**; nada é persistido. `year` não numérico → 404 (constraint de rota `{year:int}`).
   - 409 ProblemDetails se uma projeção/lançamento concorrente inserir o mesmo mês entre a leitura e a gravação (nada é persistido; repetir a chamada é seguro).
@@ -92,7 +99,7 @@ Contrato padronizado (Result → HTTP). Todas as rotas: 401 sem token válido; l
 - `POST /api/v1/entries/income/{id}/receive` {actualAmount?, receivedDate?} (corpo opcional) → 200; mesmas regras de `pay` (409 se já recebido). `/unreceive` → 200; descongela; idempotente.
 
 ## Recálculo
-- `POST /api/v1/bills/{billId}/recalculate` {fromYear,fromMonth,newAmount} → atualiza default_amount + planned dos não-pagos ≥ mês (pagos ficam congelados). 200 {billId, updatedEntries, skippedPaid, newDefaultAmount}. 400 ValidationProblem (`fromMonth` fora de 1–12, `newAmount` negativo); 404 ProblemDetails se o molde não existe/inativo/de outro owner.
+- `POST /api/v1/bills/{billId}/recalculate` {fromYear,fromMonth,newAmount} → atualiza default_amount + planned dos não-pagos ≥ mês, **incluindo lançamentos existentes dos anos seguintes**, sem limite em dezembro (pagos ficam congelados). 200 {billId, updatedEntries, skippedPaid, newDefaultAmount}. 400 ValidationProblem (`fromMonth` fora de 1–12, `newAmount` negativo); 404 ProblemDetails se o molde não existe/inativo/de outro owner.
 
 ## Dashboards
 Contrato padronizado (Result → HTTP). Todas as rotas: 401 sem token válido; validação → 400 ValidationProblem com `errors` por campo (roda antes de qualquer acesso ao banco); respostas são objetos → **200 sempre** (sem dados: estrutura zerada, nunca 204). Só dados do owner autenticado; lançamentos cujo molde/categoria foi desativado continuam contando, e o nome da categoria é resolvido mesmo assim.
@@ -111,4 +118,4 @@ Contrato padronizado (Result → HTTP). "A receber" vive dentro do `bill_entry` 
 - `GET /api/v1/bills/{billId}/history?fromYear=&fromMonth=&toYear=&toMonth=` → 200 header do molde {billId,name,category,splitRatio,person} + summary(avgEffective/minEffective/maxEffective/totalPaidMyShare) + items (com variation vs anterior). Resolve também moldes desativados. 404 ProblemDetails se não existe/de outro owner.
 
 ## Códigos comuns
-- 401 sem/invalid token · 404 recurso de outro owner · 400 validação · 409 imutabilidade/duplicado · 500 erro inesperado — todos `application/problem+json` (ver "Contrato de erro").
+- 401 sem JWT/JWT inválido · 403 link revogado · 404 recurso de outro owner · 400 validação · 409 imutabilidade/duplicado · 500 erro inesperado. Para formato e desvios atuais, ver "Contrato de erro" e "Links de acesso".

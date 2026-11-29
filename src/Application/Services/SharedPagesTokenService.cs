@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
@@ -41,31 +42,45 @@ public class SharedPagesTokenService(
 
         var parts = token.Split('.');
         if (parts.Length != 2)
-            return Error.Validation("token is not a valid format");
+            return InvalidFormat;
 
         var payload = parts[0];
         var signature = parts[1];
 
+        if (!Base64Url.IsValid(payload, out _))
+            return InvalidFormat;
         var payloadBytes = Base64Url.DecodeFromChars(payload);
 
-        var sigToValidata = HMACSHA256.HashData(secretBytes, payloadBytes);
-        var newSignature = Convert.ToHexStringLower(sigToValidata);
+        var signatureBytes = new byte[HMACSHA256.HashSizeInBytes];
+        var hexStatus = Convert.FromHexString(signature, signatureBytes, out var charsConsumed, out var bytesWritten);
+        if (hexStatus != OperationStatus.Done
+            || charsConsumed != signature.Length
+            || bytesWritten != signatureBytes.Length)
+            return InvalidSignature;
 
-        var assinaturaValida = CryptographicOperations.FixedTimeEquals(
-            Convert.FromHexString(signature),
-            Convert.FromHexString(newSignature)
-        );
-        if (assinaturaValida is false)
-            return Error.InvalidOperation;
+        var expectedSignature = HMACSHA256.HashData(secretBytes, payloadBytes);
+        if (!CryptographicOperations.FixedTimeEquals(signatureBytes, expectedSignature))
+            return InvalidSignature;
 
-        var pesonAccessLinkTokenDto = JsonSerializer.Deserialize<PesonAccessLinkTokenDto>(payloadBytes);
+        PesonAccessLinkTokenDto? pesonAccessLinkTokenDto;
+        try
+        {
+            pesonAccessLinkTokenDto = JsonSerializer.Deserialize<PesonAccessLinkTokenDto>(payloadBytes);
+        }
+        catch (JsonException)
+        {
+            return InvalidFormat;
+        }
 
         if (pesonAccessLinkTokenDto is null)
-            return Error.InvalidOperation;
+            return InvalidFormat;
 
         if (pesonAccessLinkTokenDto.ExpiresAt < timeProvider.GetUtcNow())
-            return Error.InvalidOperation;
+            return Error.Forbidden("Link de acesso expirado.");
 
         return pesonAccessLinkTokenDto;
     }
+
+    private static Error InvalidFormat => Error.Validation("token is not a valid format");
+    private static Error InvalidSignature => Error.Validation("token signature is invalid");
 }
