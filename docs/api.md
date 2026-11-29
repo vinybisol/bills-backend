@@ -77,7 +77,7 @@ Link compartilhável para leitura dos recebíveis de uma pessoa. O token complet
 - `GET /api/v1/bills/shared?token=` — **anônimo** (sem JWT). Com link válido, retorna 200 com o objeto de recebíveis mensais descrito em "A receber", restrito à pessoa do link (não booleano). O owner vem do registro do link. O mês corrente é obtido hoje em UTC; adequação à ADR 7 pendente em #91.
   - Ausente/vazio/só espaços → 400 `ValidationProblem` com `errors["Error.Validation"]`, **não** `errors.token`.
   - Token sem as duas partes esperadas → 400 `ProblemDetails` (`Error.Validation`); token validado sem registro correspondente → 404; link revogado → 403.
-  - **Débito atual:** assinatura inválida ou token expirado pode resultar em 500 (`Error.InvalidOperation`); falhas de decodificação Base64Url/hexadecimal/JSON também podem lançar exceções e resultar em 500. Não há contrato `200 false` para token inválido. O tratamento desses casos está pendente em [decisões](decisoes.md), separado de #90 (`type`/`instance`) e #91 (tempo/expiração).
+  - Token malformado (Base64Url/hexadecimal/JSON inválidos) ou com assinatura inválida → 400 `ProblemDetails` (`Error.Validation`); token expirado → 403 (`Error.Forbidden`). Não há contrato `200 false` para token inválido. Expiração ainda comparada em UTC (#91).
 
 O vínculo por login ainda não está implementado. A orquestração no `SharedBillsEndpoint` é legado pendente de adequação arquitetural (#88), não modelo para endpoints novos.
 

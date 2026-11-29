@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `GET /api/v1/bills/shared`: token malformado ou com assinatura inválida passa a retornar 400 (`Error.Validation`) e token expirado 403 (`Error.Forbidden`), em vez de 500.
+
 ## [0.1.0] - 2026-11-28
 
 ### Changed
