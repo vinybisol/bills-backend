@@ -1,6 +1,8 @@
 # Testes
 
-NUnit 4 + NSubstitute + `Assert.That` (modelo de constraints), rodando no **Microsoft.Testing.Platform (MTP)**. As regras obrigatórias (o que testar, quando rodar a suíte completa, isolamento) estão em `CLAUDE.md` › Testes. Aqui fica a estrutura e o "como".
+NUnit + NSubstitute + `Assert.That` (modelo de constraints), rodando no **Microsoft.Testing.Platform (MTP)**, conforme ADR 8. Este guia concentra setup, cobertura esperada, comandos e isolamento.
+
+Use a versão estável mais recente compatível do NUnit, fixada explicitamente em `Directory.Packages.props` e validada com adapter/analyzers. Não use `latest`, curingas ou ranges; a documentação não duplica o número da versão. Atualizações seguem a ADR 20.
 
 ## Configuração
 
@@ -17,7 +19,7 @@ Não há `Microsoft.NET.Test.Sdk`/VSTest, xUnit, Moq nem AutoFixture. Decisão: 
 
 - **Bogus** gera dados **incidentais** realistas (nomes de categoria/pessoa, e-mails, valores dentro de faixas explícitas, grafos compostos). ⚠️ Ainda não instalado — pendência #89; até lá, dados montados à mão em `TestSupport/`.
 - Todo valor que **decide** o resultado esperado é explícito: bordas são testadas deliberadamente (ex.: `splitRatio` 0 / 0.5 / 1, ano 1999 / 2000 / 2100 / 2101), nunca deixadas ao acaso.
-- **Seed local** por gerador/teste (`new Faker<T>().UseSeed(n)` / `Randomizer.Seed` local), nunca estado aleatório global compartilhado. Fixe a data de referência (`FixedTimeProvider`) quando a geração depende do "agora".
+- **Seed local** por gerador/teste (`new Faker<T>().UseSeed(n)`), nunca `Randomizer.Seed` global compartilhado. Fixe a data de referência (`FixedTimeProvider`) quando a geração depende do "agora".
 - Entidades sempre pelas factories públicas (`Create`/`Provision`) — nada de burlar invariantes.
 - Só dados sintéticos; nunca copie dados de produção.
 - NSubstitute é para comportamento de dependências; Bogus é para dados. Não misture os papéis.
@@ -48,8 +50,9 @@ tests/
 │  │  ├─ Extensions/ResultExtensionsTests.cs
 │  │  ├─ Filters/UserEndpointFilterTests.cs
 │  │  └─ Identity/FirebaseClaimsTests.cs
-│  └─ Data.UnitTests/             → src/Data
-│     └─ Contexts/NeonConnectionStringTests.cs
+│  ├─ Data.UnitTests/             → src/Data
+│  │  └─ Contexts/NeonConnectionStringTests.cs
+│  └─ UnitTestCommon/             # helpers compartilhados, não código de produção
 └─ IntegrationTests/
    └─ Api.IntegrationTests/
       ├─ AssemblyInfo.cs          # [assembly: NonParallelizable]
@@ -65,10 +68,12 @@ tests/
 
 ## O que cada nível cobre
 
-- **Domain**: invariantes das entidades (factories, congelamento, soft delete, split × person) e cálculos puros com casos de borda (zero, `actual` nulo, split 0/0.5/1, limites de mês/ano).
+- **Domain**: invariantes implementadas nas entidades (factories, soft delete, split × person) e cálculos puros com casos de borda (zero, `actual` nulo, split 0/0.5/1, limites de mês/ano). O congelamento hoje também depende de serviços/cálculos; não presumir que todo método da entidade o verifica.
 - **Application**: cada ramo do serviço (validação, não encontrado, conflito, sucesso), se `SaveChangesAsync` foi chamado ou não, e datas via `FixedTimeProvider`.
 - **Api**: mapeamento `Result` → HTTP, provisionamento e owner no filtro, leitura de claims.
 - **Integração**: ponta a ponta com JWT, filtro, EF e Postgres real. Cobre 401, 400 (`ValidationProblem` por campo), 404, 409, isolamento entre owners e o contrato de resposta.
+
+Mudanças de lógica exigem testes unitários; endpoints novos ou alterados exigem integração com autenticação e banco. Durante a implementação, rode apenas o subconjunto pertinente. Antes de abrir PR com código, execute a suíte completa uma vez e não prossiga com falhas. Revisões exclusivamente documentais verificam referências e exemplos sem exigir banco.
 
 ## Exemplo — teste unitário de serviço
 
@@ -87,7 +92,8 @@ public sealed class PersonServiceTests
         _unitOfWork = Substitute.For<IUnitOfWork>();
         var owner = Substitute.For<ICurrentOwner>();
         owner.Id.Returns(1L);
-        _sut = new PersonService(_repository, owner, new FixedTimeProvider(DateTimeOffset.UtcNow), _unitOfWork);
+        var now = new DateTimeOffset(2026, 6, 28, 12, 0, 0, TimeSpan.Zero);
+        _sut = new PersonService(_repository, owner, new FixedTimeProvider(now), _unitOfWork);
     }
 
     [Test]
@@ -126,20 +132,49 @@ public sealed class IncomeEndpointTests : IntegrationTestBase
 }
 ```
 
-Nunca adicione `[SetUp]` que reseta o banco nem `[Parallelizable]` no projeto de integração (ver `CLAUDE.md` › Isolamento).
+### Isolamento
+
+Cada teste usa um `firebase_uid` e, portanto, um `owner_id` distinto. Use `CreateAuthenticatedClient()` ou um uid próprio exclusivo do teste.
+
+`IntegrationTestBase` aplica as migrations de teste e executa Respawn **uma vez por fixture**, no `[OneTimeSetUp]`. Todos os testes de integração ficam no mesmo projeto, com `[assembly: NonParallelizable]`: uma fixture paralela poderia apagar os dados de outra. Nunca adicione `[SetUp]` que reseta o banco nem `[Parallelizable]`, e não aponte outro projeto de integração simultaneamente para o mesmo banco.
 
 ## Banco para integração
 
-Precisa de um PostgreSQL com o banco `bills_test`. A connection string vem de `ConnectionStrings:Neon`: localmente do arquivo git-ignored `tests/IntegrationTests/Api.IntegrationTests/appsettings.Testing.Local.json` (modelo em `appsettings.Testing.Local.example.json`); no CI da variável `ConnectionStrings__Neon`, que sobrescreve o arquivo. Passo a passo em `CLAUDE.md` › Setup local de testes (localmente: `docker compose -f compose.test.yml up -d`). No CI, um service container `postgres:16`.
+Precisa de um PostgreSQL **exclusivo de testes**, normalmente `bills_test`: Respawn apaga os dados. Nunca aponte para desenvolvimento compartilhado ou produção.
+
+A connection string vem de `ConnectionStrings:Neon`: localmente do arquivo git-ignored `tests/IntegrationTests/Api.IntegrationTests/appsettings.Testing.Local.json`; no CI da variável `ConnectionStrings__Neon`, que tem precedência. O arquivo local é copiado ao output no build.
+
+Na raiz, usando PowerShell:
+
+```powershell
+docker compose -f compose.test.yml up -d
+$local = 'tests\IntegrationTests\Api.IntegrationTests\appsettings.Testing.Local.json'
+if (-not (Test-Path $local)) {
+    Copy-Item 'tests\IntegrationTests\Api.IntegrationTests\appsettings.Testing.Local.example.json' $local
+}
+dotnet test --project tests\IntegrationTests\Api.IntegrationTests --filter FullyQualifiedName~MeEndpointTests
+```
+
+Confira o banco-alvo no arquivo local e qualquer override de `ConnectionStrings__Neon` antes do teste. O exemplo usa formato key-value sem SSL, apropriado ao Postgres local; URI Neon é normalizada com SSL obrigatório. As migrations do banco de testes são aplicadas pela fixture, não pelo startup da aplicação.
+
+Se Docker estiver no WSL, execute o Compose via `wsl -e docker ...` e mantenha a distribuição ativa durante a execução. Não deduza disponibilidade ou indisponibilidade a partir de uma sessão antiga.
+
+Ao terminar, `docker compose -f compose.test.yml down` remove o banco efêmero de testes. Não derrube um banco em uso por outra execução. No CI, o workflow cria um service container PostgreSQL; imagem e pinning são definidos no workflow (pendência #94).
+
+### Troubleshooting de testes
+
+- **Substitutes compartilhados entre testes:** NUnit reutiliza a instância da fixture por padrão. Crie os substitutes em `[SetUp]`, como no exemplo, para não acumular histórico de chamadas.
+- **Ids gerados pelo banco em mocks:** crie a entidade pela factory e use `Application.UnitTests/TestSupport/EntityId.With` quando precisar simular o id atribuído pela persistência. Não duplique reflection nem use o helper para burlar invariantes.
+- **Banco indisponível:** confira o serviço e a configuração efetivamente utilizada; rode a fixture pertinente para obter o erro real. Informe o bloqueio e execute os unitários cabíveis, sem alegar que a integração passou nem contornar permissões do ambiente.
 
 ## Comandos
 
-```bash
-dotnet test --project tests/UnitTests/Application.UnitTests                  # uma camada
-dotnet test --project tests/IntegrationTests/Api.IntegrationTests \
-  --filter FullyQualifiedName~IncomeEndpointTests                            # uma fixture
-dotnet test                                                                  # tudo (antes do PR)
-dotnet test --project <proj> -- --coverage --coverage-output-format cobertura  # cobertura
+```powershell
+dotnet test --project tests\UnitTests\Application.UnitTests
+dotnet test --project tests\IntegrationTests\Api.IntegrationTests --filter FullyQualifiedName~IncomeEndpointTests
+dotnet test --project tests\IntegrationTests\Api.IntegrationTests --filter "FullyQualifiedName~MeEndpointTests|FullyQualifiedName~HealthEndpointTests"
+dotnet test
+dotnet test --project tests\UnitTests\Application.UnitTests --coverage --coverage-output-format cobertura
 ```
 
 Com MTP, use sempre `--project` ao filtrar. `dotnet test --filter` sem `--project` roda na solução inteira e falha nos projetos em que nenhum teste corresponde ao filtro ("Zero tests ran", exit code 8).
@@ -151,7 +186,7 @@ Roda em todo PR (qualquer branch de destino) e é chamado pelos CDs antes do dep
 | Job | O que faz |
 |---|---|
 | `Build & Unit tests` | build da solução + os 4 projetos unitários com coverage (cada um roda mesmo se outro falhar). Em paralelo com o de integração. |
-| `Integration tests` | `Api.IntegrationTests` contra um service container `postgres:16`, com coverage. |
+| `Integration tests` | `Api.IntegrationTests` contra um service container PostgreSQL, com coverage. |
 | `Coverage` | junta as coberturas (ReportGenerator, excluindo `UnitTestCommon`), **falha se a cobertura de linhas < 80%**, escreve a tabela por classe no resumo da execução e publica o relatório HTML (com as **linhas não cobertas**) como artefato `coverage-report`. |
 | `CI result` | sempre roda; resumo ✅/❌ por job e etapa; falha se algo falhou. **É o check a marcar como obrigatório** na proteção de branch. |
 

@@ -29,9 +29,9 @@ Um backend simples e robusto para gerenciamento de orçamento pessoal, construí
 
 ## 🧪 Testes
 
-- NUnit 4 + NSubstitute no Microsoft.Testing.Platform (MTP, via `global.json`); versões centralizadas em `Directory.Packages.props`.
+- NUnit + NSubstitute no Microsoft.Testing.Platform (MTP, via `global.json`); versões exatas centralizadas em `Directory.Packages.props`. NUnit deve acompanhar a versão estável mais recente compatível, sem `latest` ou ranges.
 - Unitários (sem banco): um projeto por camada em `tests/UnitTests/` (`Domain.UnitTests`, `Application.UnitTests`, `Api.UnitTests`, `Data.UnitTests`). Ex.: `dotnet test --project tests/UnitTests/Application.UnitTests`.
-- Integração (PostgreSQL real, Respawn por fixture, sem paralelismo): projeto único `tests/IntegrationTests/Api.IntegrationTests`. Ex.: `dotnet test --project tests/IntegrationTests/Api.IntegrationTests --filter FullyQualifiedName~MeEndpointTests` (setup do banco em `CLAUDE.md`, seção "Setup local de testes").
+- Integração (PostgreSQL real, Respawn por fixture, sem paralelismo): projeto único `tests/IntegrationTests/Api.IntegrationTests`. Ex.: `dotnet test --project tests\IntegrationTests\Api.IntegrationTests --filter FullyQualifiedName~MeEndpointTests` ([setup do banco](docs/testes.md#banco-para-integração)).
 - Com MTP, use sempre `--project` para filtrar; `dotnet test` na raiz roda a suíte completa.
 
 ## 📁 Arquitetura
@@ -43,7 +43,7 @@ Clean Architecture — dependências apontam para dentro (`Api` → `Application
 - `src/Data` – EF Core (`AppDbContext` com filtro global por owner), repositórios, `UnitOfWork` e migrations.
 - `src/Api` – endpoints Minimal API finos, contratos de request, `UserEndpointFilter` (JWT do Firebase → `app_user` provisionado just-in-time) e o mapeamento `Result` → HTTP (`ProblemDetails`/`ValidationProblem`).
 
-Detalhes e o padrão para novas features em `CLAUDE.md` (seção "Arquitetura").
+Detalhes e o padrão para novas features em [Arquitetura](docs/arquitetura.md).
 
 ## 📌 Documentação
 
@@ -59,7 +59,7 @@ Detalhes e o padrão para novas features em `CLAUDE.md` (seção "Arquitetura").
 
 - Branches: `feature/<nome>` a partir de `develop` (squash no merge); `hotfix/<nome>` a partir de `main`; `develop` → `main` e back-merge `main` → `develop` sempre com merge commit.
 - PR com mudança observável pelo consumidor adiciona a entrada em `CHANGELOG.md` › `[Unreleased]`.
-- Releases: tag anotada `vX.Y.Z` no `main` (SemVer escolhido pelas categorias do changelog). Detalhes em `CLAUDE.md` › "Git flow" e "Changelog, versão e release".
+- Releases: tag anotada `vX.Y.Z` no `main` (SemVer escolhido pelas categorias do changelog). A [skill release](.claude/skills/release/SKILL.md) concentra o procedimento; [decisões e pendências](docs/decisoes.md) distingue as regras da automação ainda não implementada.
 
 ## ⚙️ Configuração por ambiente
 
@@ -77,22 +77,40 @@ O `src/Api/appsettings.json` versionado só contém valores comuns a todos os am
 
 ## 🛠️ Execução local
 
+Pré-requisitos: SDK .NET compatível com `net10.0` e MTP, PostgreSQL e, para os comandos EF, `dotnet-ef` na versão exata de `Microsoft.EntityFrameworkCore.Design` em `Directory.Packages.props`. Confira com `dotnet ef --version`; se necessário, instale/atualize a ferramenta com `--version <versao-exata>`. O pinning do SDK local/CI está pendente na #94.
+
+Os exemplos de configuração de variável abaixo usam **PowerShell**. Se Docker estiver no WSL, use `wsl -e docker ...` para os comandos Docker. Não é necessário mudar o banco-alvo dos comandos EF executados no host.
+
 **Com Docker (aplicação + PostgreSQL local, ambiente `Production`):**
 
 1. `docker compose up -d --build` — sobe o banco `bills_dev` (porta 5433 no host, volume persistente) e a API em `http://localhost:8080`. Credenciais e segredos locais já estão fixos no `compose.yml`.
-2. Aplique as migrations manualmente (a aplicação não migra no startup — ADR 6):
-   `NEON_CONNECTION_STRING="Host=localhost;Port=5433;Database=bills_dev;Username=postgres;Password=postgres" dotnet ef database update --project src/Data --configuration Release`
-3. Confira `http://localhost:8080/api/v1/health/ready`. `docker compose down` para (mantém os dados; `-v` apaga o volume).
+2. Aplique as migrations conforme [Migrations locais](#migrations-locais). Não são aplicadas automaticamente pelo Compose nem pelo startup em Production.
+3. Confira `http://localhost:8080/api/v1/health/ready` após as migrations. `docker compose down` para os serviços e mantém o volume; remover o volume apaga os dados.
 
 O frontend Angular local (`ng serve`, `http://localhost:4200`) é liberado por CORS via `Cors__AllowedOrigins__0` no `compose.yml` (obrigatória — sem ela a API não sobe). Para outra origem, altere essa variável — a política continua sem curinga e sem credenciais.
 
-A imagem (`Dockerfile`) usa bases fixadas por digest, roda como usuário não-root e recebe a versão por `--build-arg VERSION=X.Y.Z` (padrão `0.0.0-local`). Para o banco dos testes de integração use `compose.test.yml` (ver `CLAUDE.md` › "Setup local de testes").
+A imagem (`Dockerfile`) usa bases fixadas por digest, roda como usuário não-root e recebe a versão por `--build-arg VERSION=X.Y.Z` (padrão `0.0.0-local`). Isso não significa que a API já exponha a versão no health/logs (#82). Para integração use o banco separado de `compose.test.yml`, conforme [Testes](docs/testes.md#banco-para-integração).
 
 **Sem Docker:**
 
 1. Configure o PostgreSQL para desenvolvimento (ou suba só o banco: `docker compose up -d db`, porta 5433).
 2. Copie `src/Api/appsettings.Development.example.json` para `src/Api/appsettings.Development.json` e ajuste (ver "Configuração por ambiente").
-3. Aplique as migrations manualmente: `dotnet ef database update --project src/Data` (pela ADR 6 a aplicação não deve migrar no startup; hoje ainda migra em Development — #87).
-4. Execute a API com `dotnet run --project src/Api/Api.csproj`.
+3. Aplique as migrations conforme [Migrations locais](#migrations-locais). Pela ADR 6 a aplicação não deve migrar no startup; hoje ainda migra em Development (#87).
+4. Execute a API com `dotnet run --project src\Api\Api.csproj`.
 
-> Este README é apenas um resumo para começar. Consulte `CLAUDE.md` e `docs/` para detalhes do projeto.
+### Migrations locais
+
+**São configurações diferentes:** a aplicação lê `ConnectionStrings:Neon`; o tooling EF usa `NEON_CONNECTION_STRING` via `AppDbContextFactory`. Copiar o `appsettings.Development.json` não configura o comando EF.
+
+Antes de executar, confirme host, porta e nome do banco local, sem imprimir credenciais. Para o `bills_dev` do Compose:
+
+```powershell
+$env:NEON_CONNECTION_STRING = 'Host=localhost;Port=5433;Database=bills_dev;Username=postgres;Password=postgres'
+dotnet ef database update --project src\Data --configuration Release
+```
+
+Use **Release explicitamente**: a factory atual sobrescreve a conexão em Debug para `bills_test` na porta 5432, independentemente da variável. Esse override é uma divergência a corrigir, não o procedimento recomendado. Não use o banco de testes como banco de desenvolvimento.
+
+Migrations locais são manuais; ambientes compartilhados usam o CD (ADR 6). Falha exige parar e investigar, sem rollback automático. Para consultar o schema físico, gere SQL das migrations **somente quando pertinente**, conforme [Schema](docs/schema.md); não há DDL manual ou artefato SQL mantido no repositório.
+
+> Guias humanos estão em `docs/`; `CLAUDE.md` contém apenas as instruções de trabalho dos agentes.
