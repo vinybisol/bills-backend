@@ -1,5 +1,6 @@
 using System.Net;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 
 namespace Api.IntegrationTests.Endpoints;
 
@@ -10,7 +11,7 @@ namespace Api.IntegrationTests.Endpoints;
 [TestFixture]
 public sealed class CorsEndpointTests : IntegrationTestBase
 {
-    private const string ProductionOrigin = "https://bills-261c7.web.app";
+    private const string ConfiguredOrigin = CustomWebApplicationFactory.AllowedOrigin;
     private const string LocalOrigin = "http://localhost:4200";
     private const string AllowOriginHeader = "Access-Control-Allow-Origin";
 
@@ -18,14 +19,14 @@ public sealed class CorsEndpointTests : IntegrationTestBase
     public async Task Preflight_FromConfiguredOrigin_ReturnsAllowedOrigin()
     {
         // Arrange
-        using var request = CreatePreflight(ProductionOrigin);
+        using var request = CreatePreflight(ConfiguredOrigin);
 
         // Act
         using var response = await Client.SendAsync(request);
 
         // Assert
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
-        Assert.That(GetAllowOrigin(response), Is.EqualTo(ProductionOrigin));
+        Assert.That(GetAllowOrigin(response), Is.EqualTo(ConfiguredOrigin));
         Assert.That(response.Headers.Contains("Access-Control-Allow-Credentials"), Is.False);
     }
 
@@ -60,14 +61,14 @@ public sealed class CorsEndpointTests : IntegrationTestBase
     {
         // Arrange
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/health");
-        request.Headers.Add("Origin", ProductionOrigin);
+        request.Headers.Add("Origin", ConfiguredOrigin);
 
         // Act
         using var response = await Client.SendAsync(request);
 
         // Assert
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
-        Assert.That(GetAllowOrigin(response), Is.EqualTo(ProductionOrigin));
+        Assert.That(GetAllowOrigin(response), Is.EqualTo(ConfiguredOrigin));
     }
 
     [Test]
@@ -82,15 +83,30 @@ public sealed class CorsEndpointTests : IntegrationTestBase
                 })));
         using var client = factory.CreateClient();
         using var localRequest = CreatePreflight(LocalOrigin);
-        using var productionRequest = CreatePreflight(ProductionOrigin);
+        using var configuredRequest = CreatePreflight(ConfiguredOrigin);
 
         // Act
         using var localResponse = await client.SendAsync(localRequest);
-        using var productionResponse = await client.SendAsync(productionRequest);
+        using var configuredResponse = await client.SendAsync(configuredRequest);
 
         // Assert
         Assert.That(GetAllowOrigin(localResponse), Is.EqualTo(LocalOrigin));
-        Assert.That(GetAllowOrigin(productionResponse), Is.Null);
+        Assert.That(GetAllowOrigin(configuredResponse), Is.Null);
+    }
+
+    [Test]
+    public void Startup_WithInvalidOrigin_FailsFast()
+    {
+        // Arrange
+        using var factory = Factory.WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, cfg) =>
+                cfg.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Cors:AllowedOrigins:0"] = "*",
+                })));
+
+        // Act / Assert
+        Assert.That(() => factory.CreateClient(), Throws.TypeOf<OptionsValidationException>());
     }
 
     private static HttpRequestMessage CreatePreflight(string origin)

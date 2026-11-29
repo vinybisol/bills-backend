@@ -16,4 +16,11 @@
     <ProjectReference Include="../Data/Data.csproj" />
   </ItemGroup>
 
+  <!-- Only the environment-neutral appsettings.json is published. Per-environment files
+       (appsettings.Development.json, appsettings.Production.json, *.example.json) may hold
+       secrets or local values and never ship; deployed environments use environment variables. -->
+  <ItemGroup>
+    <Content Update="appsettings.*.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+  </ItemGroup>
+
 </Project>

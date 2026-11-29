@@ -61,6 +61,20 @@ Detalhes e o padrão para novas features em `CLAUDE.md` (seção "Arquitetura").
 - PR com mudança observável pelo consumidor adiciona a entrada em `CHANGELOG.md` › `[Unreleased]`.
 - Releases: tag anotada `vX.Y.Z` no `main` (SemVer escolhido pelas categorias do changelog). Detalhes em `CLAUDE.md` › "Git flow" e "Changelog, versão e release".
 
+## ⚙️ Configuração por ambiente
+
+O `src/Api/appsettings.json` versionado só contém valores comuns a todos os ambientes. Tudo que muda por ambiente (ou é segredo) é **obrigatório** e validado na subida (ADR 4): faltando ou inválido, a API **não sobe**.
+
+| Chave | Variável de ambiente | Descrição |
+|---|---|---|
+| `ConnectionStrings:Neon` | `ConnectionStrings__Neon` | Connection string do PostgreSQL (Neon: string do **pooler**, URI com SSL). Segredo. |
+| `SharedPages:Secret` | `SharedPages__Secret` | Segredo dos links compartilhados. Segredo; um valor forte e distinto por ambiente. |
+| `Cors:AllowedOrigins` | `Cors__AllowedOrigins__0`, `Cors__AllowedOrigins__1`, ... | Origens do frontend liberadas por CORS: `scheme://host[:port]`, sem curinga, caminho ou barra final. |
+
+- **Local:** copie `src/Api/appsettings.Development.example.json` para `src/Api/appsettings.Development.json` (git-ignored) e ajuste. O frontend Angular roda em `http://localhost:4200`.
+- **Azure App Service (dev e prod):** defina as variáveis acima nas configurações do App Service. Em dev, `Cors__AllowedOrigins__0=http://localhost:4200` (o frontend de dev roda na máquina local). O modelo `src/Api/appsettings.Production.example.json` lista as chaves.
+- Arquivos `appsettings.<Ambiente>.json` e `*.example.json` **nunca** são publicados nem entram na imagem Docker (`Api.csproj`/`.dockerignore`): o deploy leva só o `appsettings.json`.
+
 ## 🛠️ Execução local
 
 **Com Docker (aplicação + PostgreSQL local, ambiente `Production`):**
@@ -70,14 +84,14 @@ Detalhes e o padrão para novas features em `CLAUDE.md` (seção "Arquitetura").
    `NEON_CONNECTION_STRING="Host=localhost;Port=5433;Database=bills_dev;Username=postgres;Password=postgres" dotnet ef database update --project src/Data --configuration Release`
 3. Confira `http://localhost:8080/api/v1/health/ready`. `docker compose down` para (mantém os dados; `-v` apaga o volume).
 
-O frontend Angular local (`ng serve`, `http://localhost:4200`) é liberado por CORS via `Cors__AllowedOrigins__0` no `compose.yml`. Para outra origem, altere essa variável — a política continua sem curinga e sem credenciais.
+O frontend Angular local (`ng serve`, `http://localhost:4200`) é liberado por CORS via `Cors__AllowedOrigins__0` no `compose.yml` (obrigatória — sem ela a API não sobe). Para outra origem, altere essa variável — a política continua sem curinga e sem credenciais.
 
 A imagem (`Dockerfile`) usa bases fixadas por digest, roda como usuário não-root e recebe a versão por `--build-arg VERSION=X.Y.Z` (padrão `0.0.0-local`). Para o banco dos testes de integração use `compose.test.yml` (ver `CLAUDE.md` › "Setup local de testes").
 
 **Sem Docker:**
 
-1. Configure o PostgreSQL para testes/desenvolvimento.
-2. Ajuste a `ConnectionStrings` no `appsettings.Development.json` ou variáveis de ambiente.
+1. Configure o PostgreSQL para desenvolvimento (ou suba só o banco: `docker compose up -d db`, porta 5433).
+2. Copie `src/Api/appsettings.Development.example.json` para `src/Api/appsettings.Development.json` e ajuste (ver "Configuração por ambiente").
 3. Aplique as migrations manualmente: `dotnet ef database update --project src/Data` (pela ADR 6 a aplicação não deve migrar no startup; hoje ainda migra em Development — #87).
 4. Execute a API com `dotnet run --project src/Api/Api.csproj`.
 
