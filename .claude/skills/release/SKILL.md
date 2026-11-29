@@ -91,7 +91,7 @@ No `CHANGELOG.md`:
    ```
    Primeira versão: `[X.Y.Z]: https://github.com/vinybisol/bills-backend/releases/tag/vX.Y.Z`.
 
-Commit `Preparar release vX.Y.Z`, push, PR para `develop` com o mesmo título → CI verde → merge **squash** (é uma feature).
+Commit `Preparar release vX.Y.Z` (**sem** trailer `Co-authored-by:` — vale para todo commit desta skill), push, PR para `develop` com o mesmo título → CI verde → merge **squash** (é uma feature).
 
 ## 4. `develop` → `main` (merge commit)
 

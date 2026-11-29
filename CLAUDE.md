@@ -107,6 +107,7 @@ Git Flow simplificado: dois branches permanentes e dois tipos de branch curto. S
 - Depois de toda release ou hotfix: **back-merge `main` → `develop` com merge commit** (conferir com `git merge-base --is-ancestor vX.Y.Z develop`).
 - Sem cherry-pick entre os branches permanentes. O que não está pronto não entra em `develop` (ou entra atrás de feature flag).
 - Como o PR de feature vira um commit só, o **título do PR** é um resumo descritivo no imperativo; os commits internos podem ser informais. Não há convenção de mensagem de commit obrigatória.
+- **Commits sem co-autor:** nenhum commit leva trailer `Co-authored-by:` (nem de agentes/ferramentas). Ao gerar commits, não adicione o trailer; se a ferramenta adicionar por padrão, remova antes do push.
 
 ## Changelog, versão e release (ADRs 12, 13, 14, 17, 18, 19)
 
