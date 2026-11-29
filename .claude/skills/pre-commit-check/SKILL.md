@@ -38,6 +38,7 @@ Leia o diff completo (`git --no-pager diff` e `git --no-pager diff --cached`). A
 - [ ] Nenhum cherry-pick entre `develop` e `main`; nenhum squash/rebase entre `develop` e `main`.
 - [ ] O commit contém **uma** mudança coerente; o que não está pronto não entra em `develop` (ou entra atrás de feature flag).
 - [ ] Sugira o **título do PR** no imperativo, descritivo (vira a mensagem do squash), com `Closes #<n>` quando houver issue. Commits internos podem ser informais.
+- [ ] Nenhum commit tem trailer `Co-authored-by:` (`git --no-pager log origin/develop..HEAD --format=%B | Select-String Co-authored-by` deve ser vazio). Na mensagem de squash/merge, remova o trailer se o GitHub sugerir.
 
 ## 3. Changelog (ADRs 12 e 13)
 
@@ -113,6 +114,8 @@ Confira só o que o diff toca:
 - [ ] Se o commit resolve uma pendência de `docs/decisoes.md`, a linha da pendência e o status na tabela de ADRs foram atualizados.
 
 ## 9. Fluxos especiais
+
+> Para **executar** a release/hotfix de ponta a ponta (PRs nas branches protegidas, tag, back-merge, verificação de produção), use a skill `release`. As checagens abaixo continuam valendo como critério.
 
 ### Release (`develop` → `main`) — ADRs 12, 13, 14, 16, 17
 
