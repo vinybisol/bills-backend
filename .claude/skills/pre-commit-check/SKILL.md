@@ -51,6 +51,7 @@ Para release/back-merge, examine os commits exclusivos dos dois lados e o diff e
 - [ ] Sem alteração silenciosa de histórico ou recuperação por estratégia que descarte conteúdo.
 - [ ] Sem trailer `Co-authored-by:` nos commits do escopo; conferir também a mensagem proposta de squash/merge.
 - [ ] Título do PR descritivo no imperativo; `Closes #n` no corpo quando aplicável.
+- [ ] Check obrigatório `Changelog updated`: o PR altera `CHANGELOG.md` ou terá o label `skip-changelog`. O label só vale quando o consumidor não observa nenhum efeito (testes, refactor, pipeline, documentação interna, back-merge sem diff no changelog); nunca para esconder mudança observável. Indique no relatório qual dos dois se aplica.
 
 ## 3. Changelog e versão (ADRs 12–14, 18 e 19)
 

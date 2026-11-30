@@ -66,6 +66,7 @@ Achados da revisão documental, **sem issue vinculada nesta revisão**. Não sã
 | Readiness (ADR 3) | `HealthEndpoints` devolve relatório JSON no 503, não ProblemDetails. Resolver o contrato sem declarar isso uma exceção normativa. |
 | Diagnóstico em Development (ADR 3) | `Program.cs` habilita a página de exceção pelo ambiente, sem o opt-in restrito exigido pela ADR. A regra continua sendo resposta segura por padrão. |
 | Garantias de domínio e persistência | Precisão, checks e FKs antes prometidos pelo DDL manual não correspondem integralmente às migrations; congelamento é protegido nos serviços/cálculos, não em todos os métodos das entidades. Avaliar garantias faltantes sem tratar resumo documental como prova de enforcement. |
+| Proteções de release no GitHub (ADRs 14 e 17) | Sem ruleset para `refs/tags/v*`, a imutabilidade das tags depende do processo; o environment `production` não exige aprovação nem restringe refs, e o push da tag publica direto. Configuração manual no GitHub, descrita na [skill release](../.claude/skills/release/SKILL.md). |
 
 ## Release e manutenção
 
