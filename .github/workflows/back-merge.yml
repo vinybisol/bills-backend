@@ -1,0 +1,66 @@
+name: Back-merge
+
+# ADR 16: after every successful release or hotfix deploy, main is merged back into develop with a
+# merge commit. Opens that pull request automatically; merging it still requires checks and a human.
+#
+# The token comes from a GitHub App: pull requests opened with GITHUB_TOKEN do not trigger
+# workflows, so the required checks would never run. workflow_run only fires from the workflow file
+# on the default branch (main), so this takes effect after it is released.
+on:
+  workflow_run:
+    workflows: [CD-PROD]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: back-merge
+  cancel-in-progress: false
+
+jobs:
+  open:
+    name: Open back-merge PR
+    runs-on: ubuntu-24.04
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push') }}
+    steps:
+      - name: Create GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.BACKMERGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BACKMERGE_APP_PRIVATE_KEY }}
+          permission-contents: read
+          permission-pull-requests: write
+          permission-issues: write
+
+      - name: Open pull request main -> develop
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          # Release tag (vX.Y.Z) that triggered CD-PROD; empty on manual dispatch.
+          TAG: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          ahead=$(gh api "repos/$GITHUB_REPOSITORY/compare/develop...main" --jq '.ahead_by')
+          if [ "$ahead" = "0" ]; then
+            echo "main is already contained in develop; nothing to back-merge." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          existing=$(gh pr list --repo "$GITHUB_REPOSITORY" --base develop --head main --state open --json url --jq '.[0].url // empty')
+          if [ -n "$existing" ]; then
+            echo "Back-merge already open: $existing" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          suffix=""; [ -n "$TAG" ] && suffix=" ($TAG)"
+          args=(--repo "$GITHUB_REPOSITORY" --base develop --head main
+                --title "Back-merge main em develop$suffix"
+                --body "Back-merge pós-release aberto automaticamente. Merge com **Create a merge commit**, nunca squash/rebase (ADR 16). Não apague \`main\`.")
+          # Same three-dot diff as the PR: after a regular release develop already has the published
+          # changelog section, so the Changelog check is opted out up front (ADR 12).
+          if ! gh api "repos/$GITHUB_REPOSITORY/compare/develop...main" --paginate --jq '.files[].filename' | grep -qx 'CHANGELOG.md'; then
+            args+=(--label skip-changelog)
+          fi
+          url=$(gh pr create "${args[@]}")
+          echo "Back-merge opened: $url" >> "$GITHUB_STEP_SUMMARY"

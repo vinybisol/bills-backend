@@ -1,0 +1,91 @@
+name: Branch policy
+
+# ADRs 15 and 16: only allowed source branches may target the long-lived branches, and each pull
+# request states the merge method to use. Rulesets restrict methods per target branch only; they
+# cannot tell a feature (squash) from a back-merge (merge commit) on develop.
+#
+#   main    <- develop   (release,   merge commit)
+#   main    <- hotfix/*  (hotfix,    merge commit)
+#   develop <- feature/* (feature,   squash)
+#   develop <- main      (back-merge, merge commit)
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: branch-policy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  policy:
+    name: Branch policy
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check source and target branches
+        id: policy
+        env:
+          BASE: ${{ github.event.pull_request.base.ref }}
+          HEAD: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          # Branches with the same name in a fork are not the long-lived branches.
+          if [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; then source="$HEAD"; else source="fork:$HEAD"; fi
+
+          kind=""; method=""
+          case "$BASE" in
+            main)
+              case "$source" in
+                develop)  kind="Release";  method="Create a merge commit" ;;
+                hotfix/*) kind="Hotfix";   method="Create a merge commit" ;;
+              esac ;;
+            develop)
+              case "$source" in
+                feature/*) kind="Feature";    method="Squash and merge" ;;
+                main)      kind="Back-merge"; method="Create a merge commit" ;;
+              esac ;;
+            *)
+              echo "Target '$BASE' is not a long-lived branch; no policy applies."
+              exit 0 ;;
+          esac
+
+          if [ -z "$kind" ]; then
+            {
+              echo "kind=Inválido"
+              echo "message=\`$source\` → \`$BASE\` não é permitido (ADR 15). Use \`develop\` ou \`hotfix/*\` → \`main\`; \`feature/*\` ou \`main\` → \`develop\`."
+            } >> "$GITHUB_OUTPUT"
+            echo "::error::'$source' -> '$BASE' is not allowed (ADR 15)."
+            exit 1
+          fi
+          {
+            echo "kind=$kind"
+            echo "message=**$kind** \`$source\` → \`$BASE\`: use **$method** (ADR 16)."
+          } >> "$GITHUB_OUTPUT"
+          echo "$kind: $source -> $BASE. Merge with: $method." >> "$GITHUB_STEP_SUMMARY"
+
+      # One comment per PR, updated in place; forks have a read-only token, so they are skipped.
+      - name: Comment expected merge method
+        if: ${{ !cancelled() && steps.policy.outputs.message != '' && github.event.pull_request.head.repo.full_name == github.repository }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          MESSAGE: ${{ steps.policy.outputs.message }}
+          KIND: ${{ steps.policy.outputs.kind }}
+        run: |
+          marker='<!-- branch-policy -->'
+          body="$marker"$'\n'"$MESSAGE"
+          case "$KIND" in
+            Release)    body+=$'\n\n'"Depois do merge: tag anotada \`vX.Y.Z\` no SHA do merge e push da tag (CD-PROD). O back-merge é aberto automaticamente após o deploy." ;;
+            Hotfix)     body+=$'\n\n'"Depois do merge: tag anotada PATCH no SHA do merge e push da tag (CD-PROD). O back-merge é aberto automaticamente após o deploy." ;;
+            Back-merge) body+=$'\n\n'"Nunca squash/rebase: a tag precisa continuar alcançável a partir de \`develop\`." ;;
+          esac
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" > /dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -f body="$body" > /dev/null
+          fi
