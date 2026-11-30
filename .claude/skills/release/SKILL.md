@@ -36,7 +36,27 @@ Leia os workflows antes de executar. O CD-PROD dispara pelo **push da tag anotad
 
 Não confunda esse estado transitório com a ADR 17: o alvo continua sendo release por tag, build único e promoção condicionada à readiness. Acompanhe o run disparado pela tag, sem reutilizar cegamente o procedimento de deploy por branch.
 
+Checks obrigatórios em `develop` e `main`: `CI result` e `Changelog updated`. O segundo exige alteração em `CHANGELOG.md` no diff do PR ou o label `skip-changelog` (seção 7). Proteções esperadas no GitHub, sem as quais a imutabilidade e a confirmação dependem só desta skill: ruleset de tags `refs/tags/v*` bloqueando atualização e exclusão (ADR 14) e environment `production` com aprovação obrigatória e restrito a tags `v*`. Confira-as somente leitura:
+
+```powershell
+gh api 'repos/{owner}/{repo}/rulesets' --jq '.[] | {id,name,target,enforcement}'
+gh api 'repos/{owner}/{repo}/environments/production' --jq '{rules: [.protection_rules[].type], policy: .deployment_branch_policy}'
+```
+
+Se faltarem, registre a limitação e peça confirmação explícita antes do push da tag; não as altere sem autorização.
+
 Confirme com o usuário as configurações obrigatórias do App Service de destino, conforme README, sem imprimir segredos. Migrations, compatibilidade e recuperação seguem ADR 6; falha interrompe promoção, não dispara rollback automático.
+
+### Pré-release validada em desenvolvimento
+
+Antes de preparar a versão, confirme que o código a liberar já roda em desenvolvimento: o último run do CD-DEV para o HEAD de `origin/develop` terminou com sucesso e o `/api/v1/health/live` do ambiente de desenvolvimento responde `version` terminando em `+<sha curto do HEAD>`. Divergência é bloqueio; investigue antes de prosseguir.
+
+```powershell
+$devSha = git rev-parse origin/develop
+gh run list --workflow cd-dev.yml --commit $devSha --json databaseId,status,conclusion
+```
+
+O PR de preparação (seção 2) gera um novo HEAD em develop; repita a conferência para ele antes do PR para main.
 
 ## 2. Preparar a versão
 
@@ -111,6 +131,14 @@ gh run watch <run-id> --exit-status
 
 O run correto é o evento `push` da tag (`headBranch` = `vX.Y.Z`) no SHA da release. Ausência de run correspondente é bloqueio, não sinal para acompanhar outro deploy. Em falha, consulte `gh run view <run-id> --log-failed` e pare.
 
+### Falha no run da tag
+
+A tag publicada é imutável: nunca a mova, apague ou recrie para "redisparar" o deploy.
+
+- **Falha transitória** (rede, Azure, runner) sem mudança de código: com autorização, reexecute o mesmo run, que mantém tag e SHA: `gh run rerun <run-id> --failed`. Acompanhe-o como acima.
+- **Falha que exige correção** (código, migration, configuração versionada): a versão não foi liberada com sucesso. Corrija por hotfix e publique uma nova versão PATCH com sua própria tag; registre no changelog. Não reutilize o número da versão falha.
+- Migration aplicada antes da falha não é revertida automaticamente (ADR 6); avalie compatibilidade com o usuário.
+
 Confirme a URL e a origem CORS a partir da configuração do ambiente, sem hardcode de hostname nesta skill. Só depois do run correto terminar com sucesso, execute probes com prazo finito. Exemplo PowerShell:
 
 ```powershell
@@ -151,6 +179,8 @@ gh pr create --base develop --head main --title "Back-merge main em develop (vX.
 ```
 
 Revise o diff e o HEAD, rode a checagem pertinente, aguarde CI e aprovação. Merge com `--merge`, nunca squash/rebase nem `--delete-branch` para main. Conflitos exigem resolução explícita; preserve mudanças de develop e a seção publicada.
+
+O check obrigatório `Changelog updated` falha quando o diff do back-merge não toca `CHANGELOG.md`, caso comum após release, pois develop já contém a seção publicada. Confira com `gh pr diff <numero> --name-only`; somente se `CHANGELOG.md` não estiver na lista, aplique o label: `gh pr edit <numero> --add-label skip-changelog`. Back-merge de hotfix normalmente traz a seção do hotfix e não precisa do label.
 
 Atualize refs e confira:
 
