@@ -114,10 +114,9 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.KnownProxies.Clear();
 });
 
-// Short max-age while HSTS is validated in the deployed environments (#70); raise it afterwards.
 builder.Services.AddHsts(options =>
 {
-    options.MaxAge = TimeSpan.FromMinutes(5);
+    options.MaxAge = TimeSpan.FromDays(365);
     options.IncludeSubDomains = true;
     options.Preload = false;
 });
