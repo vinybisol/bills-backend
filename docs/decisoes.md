@@ -36,7 +36,7 @@ As decisões gerais vivem no repositório de **ADRs**, acessível pelo MCP `adrs
 - **Split numérico e soft delete:** a fração representa a parte do owner; moldes inativos continuam disponíveis para histórico.
 - **Isolamento na aplicação:** filtros por owner, não RLS. Ao consultar moldes inativos ignorando filtros, o repositório deve reaplicar explicitamente o owner.
 - **Azure Web App F1 e Neon pooler:** operação sujeita a cold start; conexões Neon requerem SSL. O PostgreSQL local de testes tem configuração própria.
-- **HSTS na API, redirecionamento na borda:** fora de Development a API envia HSTS com `includeSubDomains`, sem `preload` (`*.azurewebsites.net` não é elegível). O `max-age` está em 5 minutos durante a validação nos ambientes (#70) e deve ser elevado depois. A API não redireciona HTTP; o "HTTPS Only" do App Service deve estar ativo em DEV e PROD.
+- **HSTS na API, redirecionamento na borda:** fora de Development a API envia HSTS com `max-age` de 1 ano e `includeSubDomains`, sem `preload` (`*.azurewebsites.net` não é elegível). A API não redireciona HTTP; o "HTTPS Only" do App Service deve estar ativo em DEV e PROD.
 - **Rotas sob `/api/v1`:** cutover sem aliases das rotas antigas; consumidores precisam usar o prefixo versionado. Contratos atuais em [API](api.md).
 - **Schema físico derivado, não duplicado:** migrations são a origem versionada. O SQL gerado para a revisão/intervalo pertinente é a referência física; gere sob demanda conforme [schema](schema.md), sem manter um DDL manual ou anexar o artefato por rotina.
 

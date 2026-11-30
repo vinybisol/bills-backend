@@ -8,7 +8,7 @@ namespace Api.IntegrationTests.Endpoints;
 public sealed class HstsTests : IntegrationTestBase
 {
     private const string HstsHeader = "Strict-Transport-Security";
-    private const string ExpectedHsts = "max-age=300; includeSubDomains";
+    private const string ExpectedHsts = "max-age=31536000; includeSubDomains";
     private const string PublicHost = "api.example.com";
 
     [Test]

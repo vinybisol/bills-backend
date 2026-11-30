@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- O cabeçalho `Strict-Transport-Security` passa de `max-age=300` (5 minutos) para `max-age=31536000` (1 ano), mantendo `includeSubDomains` e sem `preload`. Navegadores que acessarem a API por HTTPS passam a recusar HTTP para o domínio durante esse período.
+
 ## [0.2.0] - 2026-11-30
 
 ### Added
