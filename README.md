@@ -53,11 +53,12 @@ Detalhes e o padrão para novas features em [Arquitetura](docs/arquitetura.md).
 - `docs/dominio.md` — regras e conceitos do domínio.
 - `docs/schema.md` — modelo de dados e schema.
 - `docs/decisoes.md` — índice das ADRs (as regras do projeto), decisões específicas e pendências código × ADR.
+- `docs/fluxo-git.md` — cola da sequência feature → develop → main → tag → back-merge e das proteções no GitHub.
 - `CHANGELOG.md` — mudanças observáveis por versão (Keep a Changelog; versão = tag anotada `vX.Y.Z`, SemVer).
 
 ## 🔀 Fluxo de trabalho
 
-- Branches: `feature/<nome>` a partir de `develop` (squash no merge); `hotfix/<nome>` a partir de `main`; `develop` → `main` e back-merge `main` → `develop` sempre com merge commit.
+- Branches: `feature/<nome>` a partir de `develop` (squash no merge); `hotfix/<nome>` a partir de `main`; `develop` → `main` e back-merge `main` → `develop` sempre com merge commit. Rulesets e o check `Branch policy` bloqueiam origens e métodos fora dessa regra; veja a [cola do fluxo](docs/fluxo-git.md).
 - PR com mudança observável pelo consumidor adiciona a entrada em `CHANGELOG.md` › `[Unreleased]`.
 - Releases: tag anotada `vX.Y.Z` no `main` (SemVer escolhido pelas categorias do changelog). A [skill release](.claude/skills/release/SKILL.md) concentra o procedimento; [decisões e pendências](docs/decisoes.md) distingue as regras da automação ainda não implementada.
 

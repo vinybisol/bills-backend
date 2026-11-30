@@ -1,0 +1,59 @@
+name: Merge guard
+
+# ADR 16 after the fact: rulesets allow both squash and merge commits on develop, so a back-merge
+# squashed by mistake (tag unreachable from develop) or a feature merged with a merge commit can
+# only be detected after the merge. Opens an issue; the history is repaired by an explicit merge
+# commit between the branches, never automatically.
+on:
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  guard:
+    name: Merge method
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check merge method of the pushed commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+          TARGET: ${{ github.ref_name }}
+        run: |
+          parents=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA" --jq '.parents | length')
+          # The commit-to-PR association can lag a few seconds behind the push.
+          pr=""
+          for _ in 1 2 3 4 5 6; do
+            pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" \
+              --jq "[.[] | select(.merged_at != null and .base.ref == \"$TARGET\")][0] // empty | \"\(.number) \(.head.ref)\"")
+            [ -n "$pr" ] && break
+            sleep 10
+          done
+          number="${pr%% *}"; source="${pr#* }"
+
+          problem=""
+          if [ -z "$pr" ]; then
+            problem="Commit \`$SHA\` chegou em \`$TARGET\` sem PR mesclado associado (push direto?)."
+          else
+            case "$source" in
+              develop|main|hotfix/*) expected=2; method="merge commit" ;;
+              *)                     expected=1; method="squash" ;;
+            esac
+            if [ "$parents" != "$expected" ]; then
+              problem="PR #$number (\`$source\` → \`$TARGET\`) gerou commit com $parents pai(s); esperado **$method** (ADR 16)."
+            fi
+          fi
+
+          if [ -z "$problem" ]; then
+            echo "OK: $SHA on $TARGET ($parents parent(s), PR #$number from $source)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          body="$problem"$'\n\n'"Commit: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$SHA"$'\n\n'"Squash/rebase entre \`develop\` e \`main\` quebra a ancestralidade das tags. Corrija com um merge commit explícito entre as branches, por PR; não reescreva histórico."
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "Merge fora da ADR 16 em $TARGET (${SHA:0:7})" --body "$body" --label bug
+          echo "::error::$problem"
+          exit 1

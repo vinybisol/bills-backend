@@ -46,6 +46,7 @@ Para release/back-merge, examine os commits exclusivos dos dois lados e o diff e
 ## 2. Branch e histórico (ADRs 15 e 16)
 
 - [ ] Base e destino corretos; nome curto em kebab-case. Estar atrás da ponta da base não prova origem incorreta: examine merge-base e histórico antes de pedir sincronização.
+- [ ] Origem aceita pelo check obrigatório `Branch policy`: `main` ← `develop`/`hotfix/*`; `develop` ← `feature/*`/`main`.
 - [ ] Mudança coerente e dentro do pedido. Nenhum commit/push direto em branch protegida, inclusive preparação de release: use PR.
 - [ ] Sem cherry-pick entre permanentes nem squash/rebase entre `main` e `develop`.
 - [ ] Sem alteração silenciosa de histórico ou recuperação por estratégia que descarte conteúdo.
