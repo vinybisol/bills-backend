@@ -70,6 +70,7 @@ src/
    ├─ Filters/                    # UserEndpointFilter, CurrentOwner
    ├─ Identity/                   # FirebaseAuthOptions, FirebaseClaims
    ├─ Cors/                       # FrontendCorsOptions (origens permitidas, Cors:AllowedOrigins)
+   ├─ Versioning/                 # AppVersion (versão injetada pelo build, exposta no /health/live)
    └─ Extensions/ResultExtensions.cs    # Result → IResult (ProblemDetails)
 tests/
 ├─ Directory.Build.props          # config comum de testes (NUnit + MTP + coverage)

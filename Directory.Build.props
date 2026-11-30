@@ -1,0 +1,10 @@
+<Project>
+
+  <!-- The application version is never set here: the pipeline injects Version/InformationalVersion
+       (ADRs 14, 18 and 19). This only stops the SDK from appending the full commit SHA, because the
+       injected InformationalVersion already carries the short revision (e.g. 0.2.0+e4f5a6b). -->
+  <PropertyGroup>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+
+</Project>

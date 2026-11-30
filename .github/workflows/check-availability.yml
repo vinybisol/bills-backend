@@ -6,24 +6,57 @@ on:
       url:
         required: true
         type: string
+      expected-version:
+        description: When set, the JSON "version" of the response must match (ADR 19).
+        required: false
+        type: string
+        default: ''
   workflow_dispatch:
     inputs:
       url:
         required: true
         type: string
+      expected-version:
+        description: When set, the JSON "version" of the response must match (ADR 19).
+        required: false
+        type: string
+        default: ''
 
 permissions: 
   contents: read
   
 jobs:
   check-availability:
-    runs-on: ubuntu-slim
+    # Versioned runner image (ADR 20); it ships jq, used for the version check.
+    runs-on: ubuntu-24.04
     steps:     
       - name: Check API
         env:
           URL: ${{inputs.url}}
+          EXPECTED_VERSION: ${{ inputs.expected-version }}
         run: |
-          curl --fail-with-body --silent --show-error \
-            --retry 5 --retry-delay 10 --retry-all-errors \
-            --max-time 30 \
-            "$URL"
+          check() {
+            curl --fail-with-body --silent --show-error \
+              --retry 5 --retry-delay 10 --retry-all-errors \
+              --max-time 30 \
+              "$URL"
+          }
+
+          if [ -z "$EXPECTED_VERSION" ]; then
+            check
+            exit 0
+          fi
+
+          # Right after a deploy the previous build may still answer for a while.
+          for attempt in $(seq 1 10); do
+            actual=$(check | jq -r '.version // empty')
+            if [ "$actual" = "$EXPECTED_VERSION" ]; then
+              echo "Serving version $actual"
+              exit 0
+            fi
+            echo "Attempt $attempt: serving '${actual}', expected '${EXPECTED_VERSION}'"
+            sleep 15
+          done
+
+          echo "::error::Deployed version '${actual}' does not match expected '${EXPECTED_VERSION}'."
+          exit 1
