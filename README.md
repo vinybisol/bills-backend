@@ -100,16 +100,20 @@ A imagem (`Dockerfile`) usa bases fixadas por digest, roda como usuário não-ro
 
 ### Migrations locais
 
-**São configurações diferentes:** a aplicação lê `ConnectionStrings:Neon`; o tooling EF usa `NEON_CONNECTION_STRING` via `AppDbContextFactory`. Copiar o `appsettings.Development.json` não configura o comando EF.
-
-Antes de executar, confirme host, porta e nome do banco local, sem imprimir credenciais. Para o `bills_dev` do Compose:
+O tooling EF monta o contexto pelo host da API (`--startup-project src\Api`), com a mesma configuração da aplicação: `ConnectionStrings:Neon`, normalizada como no runtime (aceita URI do Neon). Sem `ASPNETCORE_ENVIRONMENT`, o tooling usa `Development`, ou seja, o `src/Api/appsettings.Development.json`:
 
 ```powershell
-$env:NEON_CONNECTION_STRING = 'Host=localhost;Port=5433;Database=bills_dev;Username=postgres;Password=postgres'
-dotnet ef database update --project src\Data --configuration Release
+dotnet ef database update --project src\Data --startup-project src\Api
 ```
 
-Use **Release explicitamente**: a factory atual sobrescreve a conexão em Debug para `bills_test` na porta 5432, independentemente da variável. Esse override é uma divergência a corrigir, não o procedimento recomendado. Não use o banco de testes como banco de desenvolvimento.
+Para outro banco, sobrescreva a configuração na sessão PowerShell. Para o `bills_dev` do Compose:
+
+```powershell
+$env:ConnectionStrings__Neon = 'Host=localhost;Port=5433;Database=bills_dev;Username=postgres;Password=postgres'
+dotnet ef database update --project src\Data --startup-project src\Api
+```
+
+`--connection "<string>"` também troca o banco-alvo, mas exige formato chave-valor (não passa pela normalização de URI) e não dispensa `ConnectionStrings:Neon`, validada ao montar o host. Antes de executar, confirme host, porta e nome do banco-alvo, sem imprimir credenciais; `dotnet ef dbcontext info --project src\Data --startup-project src\Api` mostra o destino. Não use o banco de testes como banco de desenvolvimento.
 
 Migrations locais são manuais; ambientes compartilhados usam o CD (ADR 6). Falha exige parar e investigar, sem rollback automático. Para consultar o schema físico, gere SQL das migrations **somente quando pertinente**, conforme [Schema](docs/schema.md); não há DDL manual ou artefato SQL mantido no repositório.
 

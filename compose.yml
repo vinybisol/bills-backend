@@ -8,8 +8,8 @@
 #
 # Migrations are not applied here (never at application startup — ADR 6). Until that is
 # automated, apply them by hand against the db service (host port 5433):
-#   NEON_CONNECTION_STRING="Host=localhost;Port=5433;Database=bills_dev;Username=postgres;Password=postgres" \
-#     dotnet ef database update --project src/Data --configuration Release
+#   ConnectionStrings__Neon="Host=localhost;Port=5433;Database=bills_dev;Username=postgres;Password=postgres" \
+#     dotnet ef database update --project src/Data --startup-project src/Api
 #
 # For the integration test database use compose.test.yml instead.
 name: bills

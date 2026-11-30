@@ -45,9 +45,10 @@ jobs:
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
 
       - name: Apply database migrations
-        run: dotnet ef database update --project src/Data/Data.csproj --configuration Release
+        run: dotnet ef database update --project src/Data/Data.csproj --startup-project src/Api/Api.csproj --configuration Release
         env:
-          NEON_CONNECTION_STRING: ${{ secrets.NEON_CONNECTION_STRING }}
+          ConnectionStrings__Neon: ${{ secrets.NEON_CONNECTION_STRING }}
+          ASPNETCORE_ENVIRONMENT: Production
 
       - name: Deploy to Azure Web App
         uses: azure/webapps-deploy@v3
