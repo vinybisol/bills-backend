@@ -4,17 +4,16 @@ Mapa de persistência, não uma segunda definição do banco. As **migrations ve
 
 ## Consultar o SQL das migrations
 
-Para preparar o EF tooling e a configuração local, ver [README — Migrations locais](../README.md#migrations-locais). Na raiz do repositório, com `NEON_CONNECTION_STRING` configurada localmente na sessão PowerShell:
+Para preparar o EF tooling e a configuração local, ver [README — Migrations locais](../README.md#migrations-locais). Na raiz do repositório, com `ConnectionStrings:Neon` configurada (`appsettings.Development.json` ou `$env:ConnectionStrings__Neon` na sessão PowerShell):
 
 ```powershell
-dotnet ef migrations script --idempotent --project src\Data --configuration Release --output "$env:TEMP\bills-schema.sql"
+dotnet ef migrations script --idempotent --project src\Data --startup-project src\Api --output "$env:TEMP\bills-schema.sql"
 ```
 
-- `AppDbContextFactory` usa `NEON_CONNECTION_STRING` para configurar o contexto do tooling em Release. Não incluir credenciais em documentação, scripts versionados ou exemplos preenchidos.
+- O tooling monta o contexto pelo host da API, com a configuração da aplicação. Não incluir credenciais em documentação, scripts versionados ou exemplos preenchidos.
 - Sem limites explícitos, o comando gera o intervalo da migration inicial até a última disponível na revisão local. Ao revisar outro intervalo, registrar a revisão e os limites utilizados junto à análise.
 - O comando **gera um script; não aplica mudanças no banco**. Ser idempotente não atesta quais migrations foram aplicadas nem a ausência de drift no banco implantado.
 - O arquivo temporário é um artefato de consulta: **não anexar nem versionar o SQL gerado neste fluxo**. Nenhum SQL gerado acompanha este documento.
-- Usar Release evita a sobrescrita atual da conexão no caminho Debug da factory; esse comportamento é um débito do tooling, não uma regra de configuração. Ver [pendências em decisões](decisoes.md).
 
 O modelo EF atual está em `src/Data/Contexts/AppDbContext.cs`; uma alteração nele só passa a compor a evolução versionada quando representada por migration. Confirmar tipos, defaults, índices e constraints no SQL gerado da revisão em análise, não inferi-los deste resumo.
 

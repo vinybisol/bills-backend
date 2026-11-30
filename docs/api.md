@@ -29,7 +29,7 @@ Campos dos `ProblemDetails` emitidos atualmente:
 
 ## Infra
 - `GET /api/v1/health` → resolve/provisiona o app_user e confirma liveness autenticada.
-- `GET /api/v1/health/live` — **anônimo** (sem JWT, não desafia mesmo com token inválido). 200: `{"status": "healthy"}`, sujeito ao rate limit abaixo. Uso: liveness probe (ex.: Azure App Service health check).
+- `GET /api/v1/health/live` — **anônimo** (sem JWT, não desafia mesmo com token inválido). 200: `{"status": "healthy", "version": "0.2.0+e4f5a6b"}`, sujeito ao rate limit abaixo. Uso: liveness probe (ex.: Azure App Service health check).
 - `GET /api/v1/health/ready` — **anônimo**. Verifica conectividade com o PostgreSQL e migrations pendentes. Corpo:
   ```json
   {
@@ -44,7 +44,7 @@ Campos dos `ProblemDetails` emitidos atualmente:
   200 quando `status` é `healthy` ou `degraded` (migrations pendentes); **503** quando `status` é `unhealthy` (banco inacessível). **Hoje o 503 também usa esse relatório, com `application/json`, divergindo da ADR 3** — alinhamento pendente em [decisões](decisoes.md). O relatório não expõe mensagem de exceção, connection string, host ou nome de migration — só descrições fixas e genéricas (ex.: `"Database unreachable."`, `"Pending migrations detected."`).
 - **Rate limit** (`/health/live` e `/health/ready`): janela fixa de **10 requisições por minuto**, compartilhada pelas duas rotas e global por instância (não por cliente). Excedeu → **429** `ProblemDetails` com header `Retry-After` (segundos). Política `health` registrada em `HealthEndpoints.AddHealthRateLimiting`. O `GET /api/v1/health` autenticado não é limitado. Configure o monitor/probe para no máximo ~1 chamada a cada 6 s.
 - **Readiness × liveness (ADR 10):** liveness não depende de serviço externo (queda do banco não deve reiniciar o processo); readiness reflete as dependências **críticas** — hoje só o PostgreSQL. Migration pendente é `degraded`, não falha. Os checks são leves, com timeout e sem efeito colateral (nunca aplicam migration). Dependência externa nova deve ser classificada (crítica/opcional) aqui. O CD hoje faz smoke test de `/live` e `/ready` **depois** do deploy; o gate antes de receber tráfego está pendente (#85).
-- **Versão (ADR 19, pendente #82):** a versão injetada pelo build (ex.: `0.2.0+e4f5a6b`, `0.2.0-dev.15+a1b2c3d`) será exposta no health; build local sem versão reporta um placeholder.
+- **Versão (ADR 19):** `version` em `/health/live` (e o log `Starting Bills API {Version}` na subida) vem do `AssemblyInformationalVersionAttribute` (`Api/Versioning/AppVersion`): release `X.Y.Z+<sha curto>` (CD-PROD, pela tag), pré-release `X.Y.Z-dev.<run>+<sha curto>` (CD-DEV, pela última tag alcançável; sem tag, `0.0.0`). Build local sem versão injetada reporta o padrão do SDK (`1.0.0`) e a imagem Docker, `0.0.0-local`; sem o atributo, `unknown`. Nunca é uma release. O `Directory.Build.props` impede o SDK de duplicar o sufixo de revisão. Não há telemetria no projeto; quando houver, a versão entra como atributo de recurso. Os smoke tests do CD conferem a versão retornada pelo `/live`.
 
 ## Identidade
 - `GET /api/v1/me` → perfil do app_user (id, name, email). Provisiona se novo.

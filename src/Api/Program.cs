@@ -11,7 +11,9 @@ using Domain.Infrastructures;
 using Api.Endpoints;
 using Api.Identity;
 using Api.Cors;
+using Api.Versioning;
 using Microsoft.AspNetCore.Cors.Infrastructure;
+using Microsoft.AspNetCore.HttpOverrides;
 
 
 var builder = WebApplication.CreateBuilder(args);
@@ -102,12 +104,38 @@ builder.Services
             .AllowAnyHeader()
             .AllowAnyMethod()));
 
+// --- HTTPS: Azure App Service terminates TLS at its front end and forwards plain HTTP with
+// X-Forwarded-Proto. Only the scheme is trusted (not the client IP or host), so any proxy is
+// accepted. No HTTPS redirection in the API: "HTTPS Only" on the App Service handles it.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
+// Short max-age while HSTS is validated in the deployed environments (#70); raise it afterwards.
+builder.Services.AddHsts(options =>
+{
+    options.MaxAge = TimeSpan.FromMinutes(5);
+    options.IncludeSubDomains = true;
+    options.Preload = false;
+});
+
 var app = builder.Build();
+
+app.Logger.LogInformation("Starting Bills API {Version}", AppVersion.Current);
+
+app.UseForwardedHeaders();
 
 // Unhandled exceptions → 500 ProblemDetails (no stack trace). In Development the default
 // developer exception page stays in place to aid debugging.
 if (!app.Environment.IsDevelopment())
+{
     app.UseExceptionHandler();
+    // Sent only on HTTPS requests to non-loopback hosts.
+    app.UseHsts();
+}
 
 // Empty-body 4xx/5xx (401 challenge, route 404, 405, 415, 400 from binding) → ProblemDetails.
 // Must run before authentication so the JwtBearer challenge also gets a body.
