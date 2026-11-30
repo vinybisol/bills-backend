@@ -32,9 +32,9 @@ gh pr list --base develop --state open
 
 ### Automação vigente
 
-Leia os workflows antes de executar. Enquanto #85 estiver pendente, push em `main` dispara o deploy; tag sozinha não publica a GitHub Release. Não crie GitHub Release manualmente como substituto da pipeline.
+Leia os workflows antes de executar. O CD-PROD dispara pelo **push da tag anotada** `vX.Y.Z`, não pelo merge em `main`, e falha se a tag não for anotada, fugir do formato ou não apontar para um commit de `main`. A versão vem só da tag. Build único, GitHub Release e gate pré-tráfego seguem pendentes (#85); tag sozinha não publica a GitHub Release. Não crie GitHub Release manualmente como substituto da pipeline.
 
-Não confunda esse estado transitório com a ADR 17: o alvo continua sendo release por tag, build único e promoção condicionada à readiness. Quando o workflow mudar, acompanhe o run disparado pela tag, sem reutilizar cegamente o procedimento de deploy por branch.
+Não confunda esse estado transitório com a ADR 17: o alvo continua sendo release por tag, build único e promoção condicionada à readiness. Acompanhe o run disparado pela tag, sem reutilizar cegamente o procedimento de deploy por branch.
 
 Confirme com o usuário as configurações obrigatórias do App Service de destino, conforme README, sem imprimir segredos. Migrations, compatibilidade e recuperação seguem ADR 6; falha interrompe promoção, não dispara rollback automático.
 
@@ -77,7 +77,7 @@ gh pr create --base main --head develop --title "Release vX.Y.Z" --body "Release
 
 - Confira o diff completo e a compatibilidade das migrations.
 - Aguarde checks e aprovação conforme a seção anterior.
-- Confirme com o usuário imediatamente antes da ação que afeta produção; explique o gatilho observado no workflow.
+- Confirme com o usuário imediatamente antes do merge em `main`. Conforme o workflow vigente, o deploy de produção só dispara com o push da tag (seção 5).
 - Merge com `--merge`, nunca squash/rebase; **não** use `--delete-branch` para develop.
 - Registre o SHA do merge pelo PR. Esse SHA, não a ponta de main consultada posteriormente, identifica a release.
 
@@ -91,7 +91,7 @@ Confira novamente a ausência da tag no remoto. Crie a tag no **SHA registrado**
 git tag -a vX.Y.Z <sha-do-merge> -m "vX.Y.Z"
 ```
 
-Confirme com o usuário antes do push imutável; publique a tag em uma ação separada:
+Confirme com o usuário antes do push imutável, que também dispara o deploy de produção; publique a tag em uma ação separada:
 
 ```powershell
 git push origin vX.Y.Z
@@ -109,7 +109,7 @@ gh run list --workflow cd-prod.yml --commit $releaseSha --json databaseId,event,
 gh run watch <run-id> --exit-status
 ```
 
-Escolha o evento/ref correto conforme o workflow vigente (push em main ou tag da release). Ausência de run correspondente é bloqueio, não sinal para acompanhar outro deploy. Em falha, consulte `gh run view <run-id> --log-failed` e pare.
+O run correto é o evento `push` da tag (`headBranch` = `vX.Y.Z`) no SHA da release. Ausência de run correspondente é bloqueio, não sinal para acompanhar outro deploy. Em falha, consulte `gh run view <run-id> --log-failed` e pare.
 
 Confirme a URL e a origem CORS a partir da configuração do ambiente, sem hardcode de hostname nesta skill. Só depois do run correto terminar com sucesso, execute probes com prazo finito. Exemplo PowerShell:
 
@@ -138,9 +138,9 @@ foreach ($path in 'live', 'ready') {
 }
 ```
 
-O relógio acima mede o prazo de um script operacional, não uma regra de negócio da aplicação. Confira também o conteúdo: `live` saudável e `ready` com PostgreSQL e migrations saudáveis. Verifique CORS por preflight da origem confirmada.
+O relógio acima mede o prazo de um script operacional, não uma regra de negócio da aplicação. Confira também o conteúdo: `live` saudável com `version` igual a `X.Y.Z+<sha curto da release>` e `ready` com PostgreSQL e migrations saudáveis. Verifique CORS por preflight da origem confirmada.
 
-Probes pós-deploy **não substituem** o gate pré-tráfego exigido pela ADR 10 (#85). Enquanto versão em runtime estiver pendente (#82), não alegue que um health 200 prova qual build está servindo; registre a limitação.
+Probes pós-deploy **não substituem** o gate pré-tráfego exigido pela ADR 10 (#85).
 
 ## 7. Back-merge e encerramento
 

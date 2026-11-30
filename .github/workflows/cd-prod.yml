@@ -1,8 +1,10 @@
 name: CD-PROD
 
+# Released by pushing an annotated tag vX.Y.Z created on main (ADRs 14 and 17). The version comes
+# only from the tag. Single build artifact, GitHub Release and readiness gate: pending (#85).
 on:
   push:
-    branches: [main]
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -21,12 +23,42 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     needs: build-and-test
+    outputs:
+      webapp_url: ${{ steps.deploy_step.outputs.webapp-url }}
+      version: ${{ steps.version.outputs.informational }}
 
     steps:
-      - name: Checkout tested commit
+      - name: Checkout tagged commit
         uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
+          # Full history and tags: needed to check that the tag is annotated and on main.
+          fetch-depth: 0
+
+      - name: Resolve release version from tag
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag '$TAG' is not a release tag vMAJOR.MINOR.PATCH."
+            exit 1
+          fi
+          # actions/checkout may store a lightweight copy of the tag; read the remote object type.
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          if [ "$(git cat-file -t "refs/tags/$TAG")" != "tag" ]; then
+            echo "::error::Tag '$TAG' is not annotated (git tag -a)."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag '$TAG' does not point to a commit on main."
+            exit 1
+          fi
+          version="${TAG#v}"
+          informational="${version}+$(git rev-parse --short=7 HEAD)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "informational=$informational" >> "$GITHUB_OUTPUT"
+          echo "Release version: $informational" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v6
@@ -37,7 +69,10 @@ jobs:
         run: dotnet restore BillsBackend.slnx
 
       - name: Publish
-        run: dotnet publish src/Api/Api.csproj -c Release -r linux-x64 --self-contained true -p:PublishReadyToRun=true -o '${{ github.workspace }}/bill-api'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          INFORMATIONAL_VERSION: ${{ steps.version.outputs.informational }}
+        run: dotnet publish src/Api/Api.csproj -c Release -r linux-x64 --self-contained true -p:PublishReadyToRun=true -p:Version="$VERSION" -p:InformationalVersion="$INFORMATIONAL_VERSION" -o '${{ github.workspace }}/bill-api'
 
       - name: Install dotnet-ef
         run: |
@@ -51,8 +86,25 @@ jobs:
           ASPNETCORE_ENVIRONMENT: Production
 
       - name: Deploy to Azure Web App
+        id: deploy_step
         uses: azure/webapps-deploy@v3
         with:
           app-name: ${{ vars.AZURE_WEBAPP_NAME }}
           publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
           package: '${{ github.workspace }}/bill-api'
+
+  smoke-test-live:
+    name: Check Liveness
+    needs: deploy
+    uses: ./.github/workflows/check-availability.yml
+    with:
+      url: ${{ needs.deploy.outputs.webapp_url }}/api/v1/health/live
+      # Proves which build is serving, not just that some build answers (ADR 19).
+      expected-version: ${{ needs.deploy.outputs.version }}
+
+  smoke-test-ready:
+    name: Check Readiness
+    needs: deploy
+    uses: ./.github/workflows/check-availability.yml
+    with:
+      url: ${{ needs.deploy.outputs.webapp_url }}/api/v1/health/ready

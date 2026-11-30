@@ -1,0 +1,38 @@
+name: Changelog
+
+# ADR 12: a pull request with a consumer-observable effect adds its entry under [Unreleased].
+# PRs without such an effect (tests, refactor, pipeline, internal docs) opt out with the
+# skip-changelog label. Labeling/unlabeling re-runs the check.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: changelog-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changelog:
+    name: Changelog updated
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SKIP: ${{ contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}
+        run: |
+          if [ "$SKIP" = "true" ]; then
+            echo "Label skip-changelog present: no consumer-observable change declared."
+            exit 0
+          fi
+          if gh pr diff "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --name-only | grep -qx 'CHANGELOG.md'; then
+            echo "CHANGELOG.md updated."
+            exit 0
+          fi
+          echo "::error::CHANGELOG.md was not changed. Add an entry under [Unreleased] or, if consumers cannot observe the change, add the skip-changelog label."
+          exit 1

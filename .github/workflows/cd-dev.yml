@@ -27,12 +27,27 @@ jobs:
     # MAPEIA O OUTPUT DO STEP PARA O OUTPUT DO JOB
     outputs:
       webapp_url: ${{ steps.deploy_step.outputs.webapp-url }}
+      version: ${{ steps.version.outputs.informational }}
 
     steps:
       - name: Checkout tested commit
         uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
+          # Full history and tags: the pre-release version derives from the latest reachable tag (ADR 18).
+          fetch-depth: 0
+
+      # <latest reachable vX.Y.Z>-dev.<run number>+<short sha>; 0.0.0 when no release tag is reachable.
+      - name: Compute pre-release version
+        id: version
+        run: |
+          tag=$(git tag --merged HEAD --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+          base="${tag#v}"
+          version="${base:-0.0.0}-dev.${GITHUB_RUN_NUMBER}"
+          informational="${version}+$(git rev-parse --short=7 HEAD)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "informational=$informational" >> "$GITHUB_OUTPUT"
+          echo "Pre-release version: $informational" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Setup .NET 10
         uses: actions/setup-dotnet@v6
@@ -43,7 +58,19 @@ jobs:
         run: dotnet restore BillsBackend.slnx
 
       - name: Publish
-        run: dotnet publish src/Api/Api.csproj -c Release -r linux-x64 --self-contained true -p:PublishReadyToRun=true -o '${{ github.workspace }}/bill-api'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          INFORMATIONAL_VERSION: ${{ steps.version.outputs.informational }}
+        run: dotnet publish src/Api/Api.csproj -c Release -r linux-x64 --self-contained true -p:PublishReadyToRun=true -p:Version="$VERSION" -p:InformationalVersion="$INFORMATIONAL_VERSION" -o '${{ github.workspace }}/bill-api'
+
+      # Disposable pre-release artifact (ADR 18): kept for seven days, never promoted to production.
+      - name: Upload pre-release artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bills-api-${{ steps.version.outputs.version }}
+          path: ${{ github.workspace }}/bill-api
+          retention-days: 7
+          if-no-files-found: error
 
       - name: Install dotnet-ef
         run: |
@@ -73,7 +100,9 @@ jobs:
     uses: ./.github/workflows/check-availability.yml
     with:
       # AGORA VOCÊ ACESSA VIA CONTEXTO 'NEEDS' DO JOB PAI
-      url: ${{ needs.deploy.outputs.webapp_url }}/api/v1/health/live     
+      url: ${{ needs.deploy.outputs.webapp_url }}/api/v1/health/live
+      # Proves which build is serving, not just that some build answers (ADR 19).
+      expected-version: ${{ needs.deploy.outputs.version }}
       
   smoke-test-ready:
     name: Check Readiness

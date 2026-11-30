@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `GET /api/v1/health/live` informa a versão em execução no campo `version` (ex.: `0.2.0+e4f5a6b`).
 - Respostas HTTPS passam a trazer o cabeçalho `Strict-Transport-Security` (HSTS) fora de Development, inclusive quando o TLS é terminado pelo Azure App Service (`X-Forwarded-Proto`).
 
 ## [0.1.1] - 2026-11-28

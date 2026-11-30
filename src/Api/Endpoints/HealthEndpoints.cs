@@ -1,6 +1,7 @@
 using System.Threading.RateLimiting;
 using Api.Contracts;
 using Api.Extensions;
+using Api.Versioning;
 using Application.Abstractions.Services;
 using Domain.Enums;
 using Microsoft.AspNetCore.RateLimiting;
@@ -49,7 +50,8 @@ internal static class HealthEndpoints
         return group;
     }
 
-    private static IResult GetLiveness() => Results.Ok(new LivenessResponse(HealthStatusEnum.Healthy));
+    private static IResult GetLiveness() =>
+        Results.Ok(new LivenessResponse(HealthStatusEnum.Healthy, AppVersion.Current));
 
     private static async Task<IResult> GetReadiness(
         IHealthService healthService,

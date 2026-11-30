@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Application.Abstractions.Repositories;
+using Api.Versioning;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -15,7 +16,7 @@ namespace Api.IntegrationTests.Endpoints;
 public sealed class HealthCheckEndpointTests : IntegrationTestBase
 {
     [Test]
-    public async Task GetLive_WithoutToken_ReturnsOkHealthy()
+    public async Task GetLive_WithoutToken_ReturnsOkHealthyWithVersion()
     {
         // Act
         using var response = await Client.GetAsync("/api/v1/health/live");
@@ -25,6 +26,7 @@ public sealed class HealthCheckEndpointTests : IntegrationTestBase
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         using var json = JsonDocument.Parse(body);
         Assert.That(json.RootElement.GetProperty("status").GetString(), Is.EqualTo("healthy"));
+        Assert.That(json.RootElement.GetProperty("version").GetString(), Is.EqualTo(AppVersion.Current));
     }
 
     [Test]

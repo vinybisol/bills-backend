@@ -1,6 +1,6 @@
 [![CI](https://github.com/vinybisol/bills-backend/actions/workflows/ci.yml/badge.svg)](https://github.com/vinybisol/bills-backend/actions/workflows/ci.yml)
 [![CD-DEV](https://github.com/vinybisol/bills-backend/actions/workflows/cd-dev.yml/badge.svg?branch=develop)](https://github.com/vinybisol/bills-backend/actions/workflows/cd-dev.yml)
-[![CD-PROD](https://github.com/vinybisol/bills-backend/actions/workflows/cd-prod.yml/badge.svg?branch=main)](https://github.com/vinybisol/bills-backend/actions/workflows/cd-prod.yml)
+[![CD-PROD](https://github.com/vinybisol/bills-backend/actions/workflows/cd-prod.yml/badge.svg)](https://github.com/vinybisol/bills-backend/actions/workflows/cd-prod.yml)
 ![.NET](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet)
 ![Last Commit](https://img.shields.io/github/last-commit/vinybisol/bills-backend)
 ![Issues](https://img.shields.io/github/issues/vinybisol/bills-backend)
@@ -89,7 +89,7 @@ Os exemplos de configuração de variável abaixo usam **PowerShell**. Se Docker
 
 O frontend Angular local (`ng serve`, `http://localhost:4200`) é liberado por CORS via `Cors__AllowedOrigins__0` no `compose.yml` (obrigatória — sem ela a API não sobe). Para outra origem, altere essa variável — a política continua sem curinga e sem credenciais.
 
-A imagem (`Dockerfile`) usa bases fixadas por digest, roda como usuário não-root e recebe a versão por `--build-arg VERSION=X.Y.Z` (padrão `0.0.0-local`). Isso não significa que a API já exponha a versão no health/logs (#82). Para integração use o banco separado de `compose.test.yml`, conforme [Testes](docs/testes.md#banco-para-integração).
+A imagem (`Dockerfile`) usa bases fixadas por digest, roda como usuário não-root e recebe a versão por `--build-arg VERSION=X.Y.Z` (padrão `0.0.0-local`), exposta em `/api/v1/health/live`. Para integração use o banco separado de `compose.test.yml`, conforme [Testes](docs/testes.md#banco-para-integração).
 
 **Sem Docker:**
 

@@ -11,6 +11,7 @@ using Domain.Infrastructures;
 using Api.Endpoints;
 using Api.Identity;
 using Api.Cors;
+using Api.Versioning;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Microsoft.AspNetCore.HttpOverrides;
 
@@ -122,6 +123,8 @@ builder.Services.AddHsts(options =>
 });
 
 var app = builder.Build();
+
+app.Logger.LogInformation("Starting Bills API {Version}", AppVersion.Current);
 
 app.UseForwardedHeaders();
 

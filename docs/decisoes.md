@@ -17,14 +17,14 @@ As decisões gerais vivem no repositório de **ADRs**, acessível pelo MCP `adrs
 | 9 | Coleções retornam 200, inclusive vazias | O adaptador legado ainda retorna 204 para lista vazia; migração coordenada pendente (#86). |
 | 10 | Readiness e degradação explícita | Endpoints live/ready existentes; PostgreSQL crítico. Gate antes de tráfego pendente (#85). |
 | 11 | Manutenção das ADRs | Buscar antes de decidir, usar MCP, linkar relacionadas, atualizar índice, conferir status no corpo e executar `run_doctor` após alterações. |
-| 12 | Changelog humano | `CHANGELOG.md` existente; mudanças observáveis entram no PR. Check automatizado pendente (#82). |
+| 12 | Changelog humano | `CHANGELOG.md` existente; mudanças observáveis entram no PR. Workflow `Changelog` falha se o PR não alterar o arquivo, com opt-out pelo label `skip-changelog`. |
 | 13 | SemVer pelo changelog | Processo adotado, com seção publicada `0.1.0`; não inferir incremento por mensagens de commit. |
-| 14 | Tag anotada como fonte da versão | Tag anotada `v0.1.0` publicada; injeção da versão nas pipelines ainda pendente (#82). |
+| 14 | Tag anotada como fonte da versão | CD-PROD dispara pela tag anotada `vX.Y.Z` em `main` e injeta `X.Y.Z+<sha curto>`; nenhum arquivo de projeto guarda a versão. |
 | 15 | Git Flow simplificado | Feature de `develop`, hotfix de `main`; sem branches `release/*` por padrão. |
 | 16 | Estratégias de merge | Feature por squash; release, hotfix e back-merge por merge commit. |
-| 17 | Release por tag, build único | CD de produção ainda dispara por push em `main` e recompila (#85). |
-| 18 | Pré-releases descartáveis de develop | Cálculo de versão e artefatos com retenção de sete dias pendentes (#82). |
-| 19 | Versão do build em runtime | Docker aceita versão no build; exposição no health/logs e injeção no CD pendentes (#82). |
+| 17 | Release por tag, build único | CD de produção dispara pela tag, mas ainda recompila a partir do código, sem artefato único nem GitHub Release (#85). |
+| 18 | Pré-releases descartáveis de develop | CD-DEV calcula `X.Y.Z-dev.<run>+<sha>` com histórico completo e guarda o pacote como artefato por sete dias. |
+| 19 | Versão do build em runtime | `version` em `/health/live` e log na subida, lidos do `AssemblyInformationalVersionAttribute`; smoke tests conferem a versão implantada. Sem telemetria no projeto. |
 | 20 | Inputs exatos e imutáveis | Pacotes com versões explícitas e bases Docker/Compose por digest; SDK, actions, runners, lockfiles e automação de atualização pendentes (#94). |
 
 ## Decisões específicas do projeto
@@ -54,8 +54,7 @@ Atualize o estado de cada item quando houver evidência de implementação; issu
 | #89 | 8 | Bogus ainda não está instalado. |
 | #90 | 3 | Alinhar `type`, `instance` e códigos ao contrato da ADR; atualmente `instance` representa a rota, não a ocorrência. |
 | #91 | 7 | Datas/períodos derivados em UTC sem fuso de negócio; expiração usa `<=` em `PersonAccessLinksService` e `<` em `SharedPagesTokenService`. |
-| #82 | 12–14, 18–19 | Changelog e tag anotada já existem; faltam check de changelog, versão injetada nas pipelines, pré-releases e versão exposta em runtime. |
-| #85 | 17, 10 | Produção publica por push em `main` com build próprio, sem gate pré-tráfego nem smoke test automatizado pós-deploy. Desenvolvimento tem smoke tests, mas somente depois do deploy. |
+| #85 | 17, 10 | Produção recompila no run da tag, sem artefato único, GitHub Release nem gate pré-tráfego; os smoke tests de `/live` e `/ready` rodam somente depois do deploy. |
 | #94 | 20 | Faltam SDK exato em `global.json`, actions por SHA, runners versionados, digest do Postgres no CI, lockfiles/restore travado e atualização automatizada. Bases Docker e Compose já estão fixadas por digest. |
 
 ### Divergências adicionais a triar
@@ -72,4 +71,4 @@ Achados da revisão documental, **sem issue vinculada nesta revisão**. Não sã
 
 As regras são as ADRs; a execução autorizada fica na [skill release](../.claude/skills/release/SKILL.md), e a auditoria na [pre-commit-check](../.claude/skills/pre-commit-check/SKILL.md). Não duplique os comandos neste índice.
 
-As pipelines ainda não implementam integralmente o fluxo por tag. Não inferir release automatizada ou versão em runtime apenas da existência de `v0.1.0`. `Changed` sem quebra não tem incremento explícito na tabela da ADR 13: confirmar a classificação com o responsável, sem assumir MINOR automaticamente.
+As pipelines ainda não implementam integralmente a ADR 17 (#85). `Changed` sem quebra não tem incremento explícito na tabela da ADR 13: confirmar a classificação com o responsável, sem assumir MINOR automaticamente.
