@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Respostas HTTPS passam a trazer o cabeçalho `Strict-Transport-Security` (HSTS) fora de Development, inclusive quando o TLS é terminado pelo Azure App Service (`X-Forwarded-Proto`).
+
 ## [0.1.1] - 2026-11-28
 
 ### Fixed

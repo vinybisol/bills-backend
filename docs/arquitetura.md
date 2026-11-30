@@ -80,13 +80,15 @@ tests/
 ## Fluxo de uma requisição
 
 ```
-HTTP ──► ExceptionHandler* ──► StatusCodePages ──► autenticação/autorização
+HTTP ──► ForwardedHeaders ──► ExceptionHandler* ──► HSTS* ──► StatusCodePages ──► autenticação/autorização
      ──► UserEndpointFilter (provisiona app_user e define owner)
      ──► Endpoint ──► XService ──► IXRepository ──► AppDbContext
                          └── Result<T> ──► Endpoint/ToHttpResult ──► resposta
 ```
 
 O diagrama resume uma rota autenticada com provisioning; omite CORS e rate limiting. Health anônimo não provisiona usuário. No compartilhamento anônimo, o endpoint hoje define o owner após validar o link e chama `ReceivablesService` (#88).
+
+**HTTPS e HSTS** (`Program.cs`): o App Service termina o TLS e repassa HTTP com `X-Forwarded-Proto`; `UseForwardedHeaders` confia só no esquema (não em IP/host), de qualquer proxy. `UseHsts()` (*só fora de Development*) envia `Strict-Transport-Security` apenas em HTTPS para hosts não loopback. Não há redirecionamento HTTP→HTTPS na API; fica a cargo do "HTTPS Only" do App Service.
 
 0. **Erros → ProblemDetails** (`Program.cs`): `AddProblemDetails` preenche `instance` (caminho) e `traceId`. `UseExceptionHandler()` (*só fora de Development*) trata exceções; `UseStatusCodePages()` dá corpo aos erros sem resposta própria. Formato, diagnóstico Development e demais desvios atuais estão em [API — Contrato de erro](api.md#contrato-de-erro-rfc-9457).
 1. **Autenticação**: `JwtBearer` valida o token do Firebase (issuer/audience do projeto). Todo o grupo `/api/v1` exige autorização, exceto rotas marcadas `AllowAnonymous`.
