@@ -36,7 +36,7 @@ Leia os workflows antes de executar. O CD-PROD dispara pelo **push da tag anotad
 
 Não confunda esse estado transitório com a ADR 17: o alvo continua sendo release por tag, build único e promoção condicionada à readiness. Acompanhe o run disparado pela tag, sem reutilizar cegamente o procedimento de deploy por branch.
 
-Checks obrigatórios em `develop` e `main`: `CI result` e `Changelog updated`. O segundo exige alteração em `CHANGELOG.md` no diff do PR ou o label `skip-changelog` (seção 7). Proteções esperadas no GitHub, sem as quais a imutabilidade e a confirmação dependem só desta skill: ruleset de tags `refs/tags/v*` bloqueando atualização e exclusão (ADR 14) e environment `production` com aprovação obrigatória e restrito a tags `v*`. Confira-as somente leitura:
+Checks obrigatórios em `develop` e `main`: `CI result`, `Changelog updated` e `Branch policy`. O segundo exige alteração em `CHANGELOG.md` no diff do PR ou o label `skip-changelog` (seção 7); o terceiro valida a origem do PR e comenta o método de merge esperado. Rulesets sem bypass: `main` aceita só merge commit; `develop`, squash ou merge commit; rebase está desabilitado. O workflow `Merge guard` abre issue se um merge chegar com o método errado. Proteções esperadas para tags e produção: rulesets `refs/tags/v*` bloqueando atualização e exclusão (ADR 14) e environment `production` com aprovação obrigatória e restrito a tags `v*`. Resumo em [fluxo Git](../../../docs/fluxo-git.md). Confira-as somente leitura:
 
 ```powershell
 gh api 'repos/{owner}/{repo}/rulesets' --jq '.[] | {id,name,target,enforcement}'
@@ -172,15 +172,16 @@ Probes pós-deploy **não substituem** o gate pré-tráfego exigido pela ADR 10 
 
 ## 7. Back-merge e encerramento
 
-Após release/hotfix bem-sucedido, abra PR main → develop. Se o deploy falhar, pare para recuperação antes de continuar automaticamente.
+Após release/hotfix bem-sucedido, o workflow `Back-merge` abre o PR main → develop automaticamente quando o CD-PROD termina com sucesso. Confira se ele existe antes de criar outro; se não existir (workflow ainda fora de `main`, App não configurado ou falha), abra-o manualmente. Se o deploy falhar, pare para recuperação antes de continuar.
 
 ```powershell
+gh pr list --base develop --head main --state open
 gh pr create --base develop --head main --title "Back-merge main em develop (vX.Y.Z)" --body "Back-merge pós-release, com merge commit conforme ADR 16."
 ```
 
 Revise o diff e o HEAD, rode a checagem pertinente, aguarde CI e aprovação. Merge com `--merge`, nunca squash/rebase nem `--delete-branch` para main. Conflitos exigem resolução explícita; preserve mudanças de develop e a seção publicada.
 
-O check obrigatório `Changelog updated` falha quando o diff do back-merge não toca `CHANGELOG.md`, caso comum após release, pois develop já contém a seção publicada. Confira com `gh pr diff <numero> --name-only`; somente se `CHANGELOG.md` não estiver na lista, aplique o label: `gh pr edit <numero> --add-label skip-changelog`. Back-merge de hotfix normalmente traz a seção do hotfix e não precisa do label.
+O check obrigatório `Changelog updated` falha quando o diff do back-merge não toca `CHANGELOG.md`, caso comum após release, pois develop já contém a seção publicada. O PR automático já recebe `skip-changelog` nesse caso. No PR manual, confira com `gh pr diff <numero> --name-only`; somente se `CHANGELOG.md` não estiver na lista, aplique o label: `gh pr edit <numero> --add-label skip-changelog`. Back-merge de hotfix normalmente traz a seção do hotfix e não precisa do label.
 
 Atualize refs e confira:
 

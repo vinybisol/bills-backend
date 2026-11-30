@@ -21,7 +21,7 @@ As decisões gerais vivem no repositório de **ADRs**, acessível pelo MCP `adrs
 | 13 | SemVer pelo changelog | Processo adotado, com seção publicada `0.1.0`; não inferir incremento por mensagens de commit. |
 | 14 | Tag anotada como fonte da versão | CD-PROD dispara pela tag anotada `vX.Y.Z` em `main` e injeta `X.Y.Z+<sha curto>`; nenhum arquivo de projeto guarda a versão. |
 | 15 | Git Flow simplificado | Feature de `develop`, hotfix de `main`; sem branches `release/*` por padrão. |
-| 16 | Estratégias de merge | Feature por squash; release, hotfix e back-merge por merge commit. |
+| 16 | Estratégias de merge | Feature por squash; release, hotfix e back-merge por merge commit. Rulesets por branch (`main` só merge commit; `develop` squash/merge), rebase desabilitado, check `Branch policy` para origem e método, `Merge guard` pós-merge e `Back-merge` automático após CD-PROD; ver [fluxo Git](fluxo-git.md). |
 | 17 | Release por tag, build único | CD de produção dispara pela tag, mas ainda recompila a partir do código, sem artefato único nem GitHub Release (#85). |
 | 18 | Pré-releases descartáveis de develop | CD-DEV calcula `X.Y.Z-dev.<run>+<sha>` com histórico completo e guarda o pacote como artefato por sete dias. |
 | 19 | Versão do build em runtime | `version` em `/health/live` e log na subida, lidos do `AssemblyInformationalVersionAttribute`; smoke tests conferem a versão implantada. Sem telemetria no projeto. |
@@ -36,7 +36,7 @@ As decisões gerais vivem no repositório de **ADRs**, acessível pelo MCP `adrs
 - **Split numérico e soft delete:** a fração representa a parte do owner; moldes inativos continuam disponíveis para histórico.
 - **Isolamento na aplicação:** filtros por owner, não RLS. Ao consultar moldes inativos ignorando filtros, o repositório deve reaplicar explicitamente o owner.
 - **Azure Web App F1 e Neon pooler:** operação sujeita a cold start; conexões Neon requerem SSL. O PostgreSQL local de testes tem configuração própria.
-- **HSTS na API, redirecionamento na borda:** fora de Development a API envia HSTS com `includeSubDomains`, sem `preload` (`*.azurewebsites.net` não é elegível). O `max-age` está em 5 minutos durante a validação nos ambientes (#70) e deve ser elevado depois. A API não redireciona HTTP; o "HTTPS Only" do App Service deve estar ativo em DEV e PROD.
+- **HSTS na API, redirecionamento na borda:** fora de Development a API envia HSTS com `max-age` de 1 ano e `includeSubDomains`, sem `preload` (`*.azurewebsites.net` não é elegível). A API não redireciona HTTP; o "HTTPS Only" do App Service deve estar ativo em DEV e PROD.
 - **Rotas sob `/api/v1`:** cutover sem aliases das rotas antigas; consumidores precisam usar o prefixo versionado. Contratos atuais em [API](api.md).
 - **Schema físico derivado, não duplicado:** migrations são a origem versionada. O SQL gerado para a revisão/intervalo pertinente é a referência física; gere sob demanda conforme [schema](schema.md), sem manter um DDL manual ou anexar o artefato por rotina.
 
@@ -66,7 +66,7 @@ Achados da revisão documental, **sem issue vinculada nesta revisão**. Não sã
 | Readiness (ADR 3) | `HealthEndpoints` devolve relatório JSON no 503, não ProblemDetails. Resolver o contrato sem declarar isso uma exceção normativa. |
 | Diagnóstico em Development (ADR 3) | `Program.cs` habilita a página de exceção pelo ambiente, sem o opt-in restrito exigido pela ADR. A regra continua sendo resposta segura por padrão. |
 | Garantias de domínio e persistência | Precisão, checks e FKs antes prometidos pelo DDL manual não correspondem integralmente às migrations; congelamento é protegido nos serviços/cálculos, não em todos os métodos das entidades. Avaliar garantias faltantes sem tratar resumo documental como prova de enforcement. |
-| Proteções de release no GitHub (ADRs 14 e 17) | Sem ruleset para `refs/tags/v*`, a imutabilidade das tags depende do processo; o environment `production` não exige aprovação nem restringe refs, e o push da tag publica direto. Configuração manual no GitHub, descrita na [skill release](../.claude/skills/release/SKILL.md). |
+| Back-merge automático (ADR 16) | Depende do GitHub App (`BACKMERGE_APP_CLIENT_ID`/`BACKMERGE_APP_PRIVATE_KEY`) e só passa a disparar quando o workflow estiver em `main`, a branch padrão. Até lá, back-merge manual pela [skill release](../.claude/skills/release/SKILL.md). Proteções de tags e do environment `production` já estão configuradas ([fluxo Git](fluxo-git.md)). |
 
 ## Release e manutenção
 
