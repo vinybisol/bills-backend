@@ -63,7 +63,6 @@ Achados da revisão documental, **sem issue vinculada nesta revisão**. Não sã
 
 | Tema | Evidência e encaminhamento |
 |---|---|
-| Banco-alvo do tooling (ADRs 4 e 6) | `AppDbContextFactory` sobrescreve a conexão em Debug para `bills_test`. O procedimento local usa Release e conexão explícita; remover o override exige mudança de código separada. |
 | Readiness (ADR 3) | `HealthEndpoints` devolve relatório JSON no 503, não ProblemDetails. Resolver o contrato sem declarar isso uma exceção normativa. |
 | Diagnóstico em Development (ADR 3) | `Program.cs` habilita a página de exceção pelo ambiente, sem o opt-in restrito exigido pela ADR. A regra continua sendo resposta segura por padrão. |
 | Garantias de domínio e persistência | Precisão, checks e FKs antes prometidos pelo DDL manual não correspondem integralmente às migrations; congelamento é protegido nos serviços/cálculos, não em todos os métodos das entidades. Avaliar garantias faltantes sem tratar resumo documental como prova de enforcement. |

@@ -58,8 +58,8 @@ src/
 │  ├─ Services/                   # XService (internal sealed) + EntryValidation
 │  └─ DependencyInjection/Register.cs   # RegisterApplications
 ├─ Data/
-│  ├─ Contexts/                   # AppDbContext (filtros globais), factory de design-time,
-│  │                              # MigrationService, NeonConnectionString
+│  ├─ Contexts/                   # AppDbContext (filtros globais), MigrationService,
+│  │                              # NeonConnectionString
 │  ├─ Repositories/               # XRepository (internal sealed), UnitOfWork
 │  ├─ Migrations/                 # EF Core (nunca alterar migration aplicada)
 │  └─ DependencyInjection/Register.cs   # RegisterData
