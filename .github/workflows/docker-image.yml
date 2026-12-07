@@ -5,26 +5,25 @@ on:
    branches:
     - feature/*  
  workflow_dispatch:
-
+permissions: 
+  contents: read
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-    - name: Check out repository
-      uses: actions/checkout@v4
-      
-    - name: Sign in to Docker Hub
-      uses: docker/login-action@v4
-      with:
-        username: ${{ vars.DOCKERHUB_USERNAME }}
-        password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-    - name: Set repo name
-      run: echo "REPO_NAME=${GITHUB_REPOSITORY#*/}" >> $GITHUB_ENV
-    
-    - name: Set Docker Buildx
-      uses: docker/build-push-action@v7
-      with:
-        context: .
-        push: true
-        tags: ${{ vars.DOCKERHUB_USERNAME }}/${{ env.REPO_NAME }}:latest
+  api:
+    uses: docker/github-builder/.github/workflows/build.yml@v1
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      output: image
+      push: true
+      context: .
+      target: final
+      platforms: linux/amd64
+      build-args: |
+        VERSION=${{ github.ref_name }}
+      meta-images: ${{ vars.DOCKERHUB_USERNAME }}/bills-backend
+    secrets:
+      registry-auths: |
+        - registry: docker.io
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
