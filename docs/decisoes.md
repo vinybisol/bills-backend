@@ -11,7 +11,7 @@ As decisões gerais vivem no repositório de **ADRs**, acessível pelo MCP `adrs
 | 3 | Erros em RFC 9457 ProblemDetails | [Contrato HTTP](api.md). Alinhamento de `type`/`instance`/`code` pendente (#90); readiness e diagnóstico Development também precisam de triagem. |
 | 4 | Configuração validada no startup | `IOptions<T>` validado na subida. Chaves e modelos por ambiente no [README](../README.md). |
 | 5 | Repositórios e Unit of Work | Contratos em Application, implementação EF em Data; serviço controla o commit. |
-| 6 | Migrations no CD | Migrations versionadas em Data; execução local manual. Remoção do startup (#87), bundle (#83) e fluxo Docker (#97) pendentes. |
+| 6 | Migrations no CD | Migrations versionadas em Data; desenvolvimento local manual (exceto Compose de simulação Production). Remoção do startup (#87), bundle de release (#83) e fluxo de deploy Docker (#97) pendentes. |
 | 7 | Relógio injetável e fuso explícito | `TimeProvider` e `FixedTimeProvider`; fuso de negócio e igualdade na expiração ainda pendentes (#91). UTC não define o calendário de negócio. |
 | 8 | NUnit, NSubstitute e MTP | [Testes](testes.md), versões exatas em `Directory.Packages.props`; adoção de Bogus pendente (#89). |
 | 9 | Coleções retornam 200, inclusive vazias | O adaptador legado ainda retorna 204 para lista vazia; migração coordenada pendente (#86). |
@@ -49,7 +49,7 @@ Atualize o estado de cada item quando houver evidência de implementação; issu
 | #86 | 9 | Coleção vazia retorna 204 em `ResultExtensions`; deveria retornar `200 []`. Mudança exige coordenação com o frontend. |
 | #87 | 6 | `Program.cs` aplica migrations no startup em Development. |
 | #83 | 6 | CD executa `dotnet ef database update` do código-fonte, sem bundle único associado à release. |
-| #97 | 6 | Definir execução de migrations no fluxo Docker/Compose; atualmente é manual. |
+| #97 | 6 | O Compose local que simula Production executa o bundle antes da API; o fluxo de deploy Docker/Compose ainda precisa ser definido e integrado. |
 | #88 | 1 | Faltam testes de arquitetura no CI; `SharedBillsEndpoint` define owner e deriva ano/mês no endpoint. |
 | #89 | 8 | Bogus ainda não está instalado. |
 | #90 | 3 | Alinhar `type`, `instance` e códigos ao contrato da ADR; atualmente `instance` representa a rota, não a ocorrência. |

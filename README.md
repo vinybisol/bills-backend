@@ -84,9 +84,8 @@ Os exemplos de configuração de variável abaixo usam **PowerShell**. Se Docker
 
 **Com Docker (aplicação + PostgreSQL local, ambiente `Production`):**
 
-1. `docker compose up -d --build` — sobe o banco `bills_dev` (porta 5433 no host, volume persistente) e a API em `http://localhost:8080`. Credenciais e segredos locais já estão fixos no `compose.yml`.
-2. Aplique as migrations conforme [Migrations locais](#migrations-locais). Não são aplicadas automaticamente pelo Compose nem pelo startup em Production.
-3. Confira `http://localhost:8080/api/v1/health/ready` após as migrations. `docker compose down` para os serviços e mantém o volume; remover o volume apaga os dados.
+1. `docker compose up -d --build` — sobe o banco `bills_dev` (porta 5433 no host, volume persistente), aplica as migrations pelo container one-shot e inicia a API em `http://localhost:8080`. Credenciais e segredos locais já estão fixos no `compose.yml`.
+2. Confira `http://localhost:8080/api/v1/health/ready` após a conclusão das migrations. `docker compose down` para os serviços e mantém o volume; remover o volume apaga os dados.
 
 O frontend Angular local (`ng serve`, `http://localhost:4200`) é liberado por CORS via `Cors__AllowedOrigins__0` no `compose.yml` (obrigatória — sem ela a API não sobe). Para outra origem, altere essa variável — a política continua sem curinga e sem credenciais.
 
@@ -116,6 +115,6 @@ dotnet ef database update --project src\Data --startup-project src\Api
 
 `--connection "<string>"` também troca o banco-alvo, mas exige formato chave-valor (não passa pela normalização de URI) e não dispensa `ConnectionStrings:Neon`, validada ao montar o host. Antes de executar, confirme host, porta e nome do banco-alvo, sem imprimir credenciais; `dotnet ef dbcontext info --project src\Data --startup-project src\Api` mostra o destino. Não use o banco de testes como banco de desenvolvimento.
 
-Migrations locais são manuais; ambientes compartilhados usam o CD (ADR 6). Falha exige parar e investigar, sem rollback automático. Para consultar o schema físico, gere SQL das migrations **somente quando pertinente**, conforme [Schema](docs/schema.md); não há DDL manual ou artefato SQL mantido no repositório.
+No desenvolvimento sem Docker, migrations locais são manuais; o Compose com ambiente `Production` simula o deploy e aplica migrations antes da API. Ambientes compartilhados usam o CD (ADR 6). Falha exige parar e investigar, sem rollback automático. Para consultar o schema físico, gere SQL das migrations **somente quando pertinente**, conforme [Schema](docs/schema.md); não há DDL manual ou artefato SQL mantido no repositório.
 
 > Guias humanos estão em `docs/`; `CLAUDE.md` contém apenas as instruções de trabalho dos agentes.
