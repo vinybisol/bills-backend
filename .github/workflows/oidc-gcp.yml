@@ -1,9 +1,8 @@
 name: List services in GCP
 on:
-  pull_request:
-    branches:
-      - main
-      - feature/*  
+ push:
+   branches:
+    - feature/*  
 jobs:
   build:
     # Allow the job to fetch a GitHub ID token
