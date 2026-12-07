@@ -6,10 +6,7 @@
 #   curl http://localhost:8080/api/v1/health/ready
 #   docker compose down           # keeps the data; add -v to drop the volume
 #
-# Migrations are not applied here (never at application startup — ADR 6). Until that is
-# automated, apply them by hand against the db service (host port 5433):
-#   ConnectionStrings__Neon="Host=localhost;Port=5433;Database=bills_dev;Username=postgres;Password=postgres" \
-#     dotnet ef database update --project src/Data --startup-project src/Api
+# A one-shot migration container runs after db is healthy; the API waits for it to complete (ADR 6).
 #
 # For the integration test database use compose.test.yml instead.
 name: bills
@@ -33,6 +30,19 @@ services:
       timeout: 5s
       retries: 15
 
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: migrations
+    image: vinybisol/bills-backend-migrations:local
+    environment:
+      ConnectionStrings__Neon: "Host=db;Port=5432;Database=bills_dev;Username=postgres;Password=postgres"
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
   api:
     build:
       context: .
@@ -48,8 +58,8 @@ services:
     ports:
       - "8080:8080"
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   bills-db:

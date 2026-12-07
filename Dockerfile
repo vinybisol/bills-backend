@@ -27,6 +27,38 @@ RUN dotnet publish src/Api/Api.csproj \
     -p:UseAppHost=false \
     -p:Version=${VERSION}
 
+# ---------- Geração do bundle ----------
+FROM build AS bundle-build
+
+# Versão compatível com Microsoft.EntityFrameworkCore.Design.
+RUN dotnet tool install --global dotnet-ef --version 10.0.12
+
+# Adiciona o diretório de ferramentas ao PATH da imagem
+ENV PATH="$PATH:/root/.dotnet/tools"
+
+RUN echo "dotnet-ef version: $(dotnet-ef --version)"
+
+# Configuração fictícia apenas para construir o contexto.
+# Nenhuma conexão real ou segredo deve ser usado durante o build.
+RUN ConnectionStrings__Neon="Host=localhost;Database=placeholder;Username=placeholder;Password=placeholder" \
+    dotnet-ef migrations bundle \
+      --project src/Data/Data.csproj \
+      --startup-project src/Api/Api.csproj \
+      --configuration Release \
+      --self-contained \
+      --target-runtime linux-x64 \
+      --output /app/bundle/efbundle
+
+# ---------- Imagem de migrations ----------
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-resolute-chiseled@sha256:d70c784fef20c2427f9620d75a0951b4b73e0c48dcef03ab25d34929a175b394 AS migrations
+WORKDIR /app
+
+COPY --from=bundle-build /app/bundle/efbundle ./efbundle
+COPY --from=build /app/publish/appsettings.json ./appsettings.json
+
+USER $APP_UID
+ENTRYPOINT ["./efbundle"]
+
 # ---------- final ----------
 # Chiseled: distroless Ubuntu (no shell, no package manager), non-root by default. No ICU/tzdata:
 # globalization is invariant. Switch to the -extra variant if time zones/cultures are needed.
