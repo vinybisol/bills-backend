@@ -1,7 +1,7 @@
 name: Docker Image CI
 
 on:
- pull_request:
+ push: 
    branches:
     - feature/*  
  workflow_dispatch:
@@ -27,23 +27,35 @@ jobs:
         - registry: docker.io
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-          
-  migrations:
-    uses: docker/github-builder/.github/workflows/build.yml@v1
-    permissions:
-      contents: read
-      id-token: write
-    with:
-      output: image
-      push: true
-      context: .
-      target: migrations
-      platforms: linux/amd64
-      build-args: |
-         VERSION=1.0.0
-      meta-images: ${{ vars.DOCKERHUB_USERNAME }}/bills-backend-migrations
-    secrets:
-      registry-auths: |
-        - registry: docker.io
+  copy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Login to Docker Hub
+        uses: docker/login-action@v4
+        with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Authenticate to Google Cloud
+        id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          token_format: access_token
+          workload_identity_provider: 'projects/122502606359/locations/global/workloadIdentityPools/github-actions-artefactregitry/providers/github-provider'
+          service_account: 'github-action@bills-261c7.iam.gserviceaccount.com'
+
+      - name: Login to GAR
+        uses: docker/login-action@v4
+        with:
+          registry: southamerica-east1-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Copy image to GAR
+        run: |
+          docker buildx imagetools create \
+            --tag southamerica-east1-docker.pkg.dev/122502606359/dockerrepo/bills-backend:1.0.0 \
+            vinybisol/bills-backend:1.0.0
