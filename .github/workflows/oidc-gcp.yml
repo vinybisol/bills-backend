@@ -17,8 +17,8 @@ jobs:
 
       - id: 'auth'
         name: 'Authenticate to Google Cloud'
-        uses: 'google-github-actions/auth@v1'
+        uses: 'google-github-actions/auth@v3'
         with:
           create_credentials_file: true
           workload_identity_provider: 'projects/122502606359/locations/global/workloadIdentityPools/github-actions-artefactregitry/providers/github-provider'
-          service_account: '122502606359-compute@developer.gserviceaccount.com'
+          service_account: 'github-action@bills-261c7.iam.gserviceaccount.com'
