@@ -21,7 +21,12 @@ jobs:
       platforms: linux/amd64
       build-args: |
         VERSION=1.0.0
-      meta-images: ${{ vars.DOCKERHUB_USERNAME }}/bills-backend    
+      meta-images: ${{ vars.DOCKERHUB_USERNAME }}/bills-backend
+    secrets:
+      registry-auths: |
+        - registry: docker.io
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       registry-identities: |
         - type: gcp-wif
           registry: southamerica-east1-docker.pkg.dev
