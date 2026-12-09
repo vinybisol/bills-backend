@@ -21,9 +21,8 @@ jobs:
       platforms: linux/amd64
       build-args: |
         VERSION=1.0.0
-      meta-images: ${{ vars.DOCKERHUB_USERNAME }}/bills-backend
-    secrets:
-      registry-auths: |
+      meta-images: ${{ vars.DOCKERHUB_USERNAME }}/bills-backend    
+      registry-identities: |
         - type: gcp-wif
           registry: southamerica-east1-docker.pkg.dev
           workload_identity_provider: projects/248471887734/locations/global/workloadIdentityPools/github-bills-backend-pool/providers/github-bills-backend-provider
