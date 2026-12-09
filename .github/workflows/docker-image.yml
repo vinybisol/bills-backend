@@ -24,9 +24,6 @@ jobs:
       meta-images: ${{ vars.DOCKERHUB_USERNAME }}/bills-backend
     secrets:
       registry-auths: |
-        - registry: docker.io
-          username: ${{ vars.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
         - type: gcp-wif
           registry: southamerica-east1-docker.pkg.dev
           workload_identity_provider: projects/248471887734/locations/global/workloadIdentityPools/github-bills-backend-pool/providers/github-bills-backend-provider
