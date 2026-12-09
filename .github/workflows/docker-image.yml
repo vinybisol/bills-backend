@@ -22,14 +22,14 @@ jobs:
       build-args: |
         VERSION=1.0.0
       meta-images: ${{ vars.DOCKERHUB_USERNAME }}/bills-backend
-    secrets:
-      registry-auths: |
-        - registry: docker.io
-          username: ${{ vars.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
       registry-identities: |
         - type: gcp-wif
           registry: southamerica-east1-docker.pkg.dev
           workload_identity_provider: projects/248471887734/locations/global/workloadIdentityPools/github-bills-backend-pool/providers/github-bills-backend-provider
           service_account: github-bills-backend-service-a@bills-gcp-517214.iam.gserviceaccount.com
           project_id: bills-gcp-517214 
+    secrets:
+      registry-auths: |
+        - registry: docker.io
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
