@@ -48,7 +48,7 @@ Atualize o estado de cada item quando houver evidência de implementação; issu
 |---|---|---|
 | #86 | 9 | Coleção vazia retorna 204 em `ResultExtensions`; deveria retornar `200 []`. Mudança exige coordenação com o frontend. |
 | #87 | 6 | `Program.cs` aplica migrations no startup em Development. |
-| #83 | 6 | CD executa `dotnet ef database update` do código-fonte, sem bundle único associado à release. |
+| #83 | 6 | Há imagem de migrations com bundle; o CD atual ainda executa `dotnet ef database update` do código-fonte. A integração do bundle à release e ao deploy fica na #85. |
 | #97 | 6 | O Compose local que simula Production executa o bundle antes da API; o fluxo de deploy Docker/Compose ainda precisa ser definido e integrado. |
 | #88 | 1 | Faltam testes de arquitetura no CI; `SharedBillsEndpoint` define owner e deriva ano/mês no endpoint. |
 | #89 | 8 | Bogus ainda não está instalado. |

@@ -91,6 +91,10 @@ O frontend Angular local (`ng serve`, `http://localhost:4200`) é liberado por C
 
 A imagem (`Dockerfile`) usa bases fixadas por digest, roda como usuário não-root e recebe a versão por `--build-arg VERSION=X.Y.Z` (padrão `0.0.0-local`), exposta em `/api/v1/health/live`. Para integração use o banco separado de `compose.test.yml`, conforme [Testes](docs/testes.md#banco-para-integração).
 
+**Imagens para teste:** o workflow `Docker Image CI` publica as imagens da API e de migrations no Docker Hub e no Artifact Registry em pushes para `feature/*` ou execução manual. Cada execução usa uma versão de CI exclusiva, não uma versão de release. O workflow confere os digests nos dois registries e apresenta as referências no resumo. Use o digest, não apenas a tag, ao selecionar uma imagem.
+
+A imagem de migrations contém o `efbundle` self-contained e usa `ConnectionStrings__Neon` no ambiente do container, sem parâmetros de inicialização. Para Neon, configure uma conexão **direta, sem pooler**, com TLS e credenciais próprias para migrations; não grave nem imprima o segredo. A versão da aplicação é gravada no bundle e no label OCI `org.opencontainers.image.version`; `efbundle --version` informa a versão do EF Core. A integração ao fluxo de release e deploy fica para a #85.
+
 **Sem Docker:**
 
 1. Configure o PostgreSQL para desenvolvimento (ou suba só o banco: `docker compose up -d db`, porta 5433).
@@ -100,7 +104,7 @@ A imagem (`Dockerfile`) usa bases fixadas por digest, roda como usuário não-ro
 
 ### Migrations locais
 
-O tooling EF monta o contexto pelo host da API (`--startup-project src\Api`), com a mesma configuração da aplicação: `ConnectionStrings:Neon`, normalizada como no runtime (aceita URI do Neon). Sem `ASPNETCORE_ENVIRONMENT`, o tooling usa `Development`, ou seja, o `src/Api/appsettings.Development.json`:
+Restaure a ferramenta local fixada com `dotnet tool restore`. O tooling EF monta o contexto pelo host da API (`--startup-project src\Api`), com a mesma configuração da aplicação: `ConnectionStrings:Neon`, normalizada como no runtime (aceita URI do Neon). Sem `ASPNETCORE_ENVIRONMENT`, o tooling usa `Development`, ou seja, o `src/Api/appsettings.Development.json`:
 
 ```powershell
 dotnet ef database update --project src\Data --startup-project src\Api
