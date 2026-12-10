@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
 # API image:  docker build -t vinybisol/bills-backend:local .
 #
@@ -20,28 +20,26 @@ RUN dotnet restore src/Api/Api.csproj
 COPY src/ src/
 
 ARG VERSION=0.0.0-local
+ARG INFORMATIONAL_VERSION=${VERSION}
 RUN dotnet publish src/Api/Api.csproj \
     --configuration Release \
     --no-restore \
     --output /app/publish \
     -p:UseAppHost=false \
-    -p:Version=${VERSION}
+    -p:Version=${VERSION} \
+    -p:InformationalVersion=${INFORMATIONAL_VERSION}
 
 # ---------- Geração do bundle ----------
 FROM build AS bundle-build
 
-# Versão compatível com Microsoft.EntityFrameworkCore.Design.
-RUN dotnet tool install --global dotnet-ef --version 10.0.12
-
-# Adiciona o diretório de ferramentas ao PATH da imagem
-ENV PATH="$PATH:/root/.dotnet/tools"
-
-RUN echo "dotnet-ef version: $(dotnet-ef --version)"
+COPY .config/dotnet-tools.json .config/dotnet-tools.json
+RUN dotnet tool restore
 
 # Configuração fictícia apenas para construir o contexto.
 # Nenhuma conexão real ou segredo deve ser usado durante o build.
 RUN ConnectionStrings__Neon="Host=localhost;Database=placeholder;Username=placeholder;Password=placeholder" \
-    dotnet-ef migrations bundle \
+    Version="${VERSION}" InformationalVersion="${INFORMATIONAL_VERSION}" \
+    dotnet ef migrations bundle \
       --project src/Data/Data.csproj \
       --startup-project src/Api/Api.csproj \
       --configuration Release \
@@ -52,6 +50,12 @@ RUN ConnectionStrings__Neon="Host=localhost;Database=placeholder;Username=placeh
 # ---------- Imagem de migrations ----------
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-resolute-chiseled@sha256:d70c784fef20c2427f9620d75a0951b4b73e0c48dcef03ab25d34929a175b394 AS migrations
 WORKDIR /app
+
+ARG VERSION=0.0.0-local
+ARG INFORMATIONAL_VERSION=${VERSION}
+LABEL org.opencontainers.image.title="bills-backend-migrations" \
+      org.opencontainers.image.source="https://github.com/vinybisol/bills-backend" \
+      org.opencontainers.image.version="${INFORMATIONAL_VERSION}"
 
 COPY --from=bundle-build /app/bundle/efbundle ./efbundle
 COPY --from=build /app/publish/appsettings.json ./appsettings.json
@@ -66,9 +70,10 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-resolute-chiseled@sha256:d70c784fef
 WORKDIR /app
 
 ARG VERSION=0.0.0-local
+ARG INFORMATIONAL_VERSION=${VERSION}
 LABEL org.opencontainers.image.title="bills-backend" \
       org.opencontainers.image.source="https://github.com/vinybisol/bills-backend" \
-      org.opencontainers.image.version="${VERSION}"
+      org.opencontainers.image.version="${INFORMATIONAL_VERSION}"
 
 COPY --from=build /app/publish .
 USER $APP_UID

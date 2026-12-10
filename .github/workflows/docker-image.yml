@@ -1,0 +1,122 @@
+name: Docker Image CI
+
+on:
+  push:
+    branches:
+      - feature/*
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and publish ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: api
+            target: final
+          - name: migrations
+            target: migrations
+    steps:
+      - name: Identify this non-release build
+        id: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" != branch ]; then
+            echo "::error::Release builds from tags belong to the release pipeline (#85)."
+            exit 1
+          fi
+          version="0.0.0-ci.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
+          revision="${GITHUB_SHA:0:7}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "informational=${version}+${revision}" >> "$GITHUB_OUTPUT"
+          echo "image-tag=${version}-g${revision}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout build revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Authenticate to Google Cloud
+        id: gcp
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          token_format: access_token
+          access_token_lifetime: 3600s
+          workload_identity_provider: projects/248471887734/locations/global/workloadIdentityPools/github-bills-backend-pool/providers/github-bills-backend-provider
+          service_account: github-bills-backend-service-a@bills-gcp-517214.iam.gserviceaccount.com
+          project_id: bills-gcp-517214
+          create_credentials_file: false
+          export_environment_variables: false
+
+      - name: Log in to Artifact Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: southamerica-east1-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.gcp.outputs.access_token }}
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.39.1
+          driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+
+      - name: Build and publish both registry tags
+        id: image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          push: true
+          provenance: mode=max
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            INFORMATIONAL_VERSION=${{ steps.version.outputs.informational }}
+          tags: |
+            ${{ vars.DOCKERHUB_USERNAME }}/bills-backend-${{ matrix.name }}:${{ steps.version.outputs.image-tag }}
+            southamerica-east1-docker.pkg.dev/bills-gcp-517214/bills-backend-gcp-repo/bills-backend-${{ matrix.name }}:${{ steps.version.outputs.image-tag }}
+
+      - name: Verify and record published digests
+        env:
+          IMAGE_NAME: bills-backend-${{ matrix.name }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          VERSION: ${{ steps.version.outputs.informational }}
+          IMAGE_TAG: ${{ steps.version.outputs.image-tag }}
+          EXPECTED_DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          if ! [[ "$EXPECTED_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::The image build did not return a valid digest."
+            exit 1
+          fi
+          hub="$DOCKERHUB_USERNAME/$IMAGE_NAME"
+          gar="southamerica-east1-docker.pkg.dev/bills-gcp-517214/bills-backend-gcp-repo/$IMAGE_NAME"
+          for image in "$hub" "$gar"; do
+            actual=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$image:$IMAGE_TAG" | jq -er .digest)
+            if [ "$actual" != "$EXPECTED_DIGEST" ]; then
+              echo "::error::Published digest mismatch for $image."
+              exit 1
+            fi
+          done
+          {
+            echo "## Published $IMAGE_NAME image"
+            echo
+            echo "Build version: \`$VERSION\`"
+            echo
+            echo "- Docker Hub: \`$hub:$IMAGE_TAG@$EXPECTED_DIGEST\`"
+            echo "- Artifact Registry: \`$gar:$IMAGE_TAG@$EXPECTED_DIGEST\`"
+          } >> "$GITHUB_STEP_SUMMARY"
