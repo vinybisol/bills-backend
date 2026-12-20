@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-20
+
+### Changed
+
+- Atualizações internas na publicação de imagens, migrations e deploy no Google Cloud.
+
 ## [0.2.1] - 2026-11-30
 
 ### Changed
@@ -36,7 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Respostas 401/403/429 e preflights do navegador passam a trazer os cabeçalhos de CORS, em vez de aparecerem no frontend como erro de CORS.
 
-[Unreleased]: https://github.com/vinybisol/bills-backend/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/vinybisol/bills-backend/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/vinybisol/bills-backend/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/vinybisol/bills-backend/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/vinybisol/bills-backend/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/vinybisol/bills-backend/compare/v0.1.0...v0.1.1

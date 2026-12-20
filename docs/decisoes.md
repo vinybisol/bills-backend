@@ -11,19 +11,19 @@ As decisões gerais vivem no repositório de **ADRs**, acessível pelo MCP `adrs
 | 3 | Erros em RFC 9457 ProblemDetails | [Contrato HTTP](api.md). Alinhamento de `type`/`instance`/`code` pendente (#90); readiness e diagnóstico Development também precisam de triagem. |
 | 4 | Configuração validada no startup | `IOptions<T>` validado na subida. Chaves e modelos por ambiente no [README](../README.md). |
 | 5 | Repositórios e Unit of Work | Contratos em Application, implementação EF em Data; serviço controla o commit. |
-| 6 | Migrations no CD | Migrations versionadas em Data; execução local manual. Remoção do startup (#87), bundle (#83) e fluxo Docker (#97) pendentes. |
+| 6 | Migrations no CD | Migrations versionadas em Data; desenvolvimento local manual (exceto Compose de simulação Production). Remoção do startup (#87), bundle de release (#83) e fluxo de deploy Docker (#97) pendentes. |
 | 7 | Relógio injetável e fuso explícito | `TimeProvider` e `FixedTimeProvider`; fuso de negócio e igualdade na expiração ainda pendentes (#91). UTC não define o calendário de negócio. |
 | 8 | NUnit, NSubstitute e MTP | [Testes](testes.md), versões exatas em `Directory.Packages.props`; adoção de Bogus pendente (#89). |
 | 9 | Coleções retornam 200, inclusive vazias | O adaptador legado ainda retorna 204 para lista vazia; migração coordenada pendente (#86). |
-| 10 | Readiness e degradação explícita | Endpoints live/ready existentes; PostgreSQL crítico. Gate antes de tráfego pendente (#85). |
+| 10 | Readiness e degradação explícita | Endpoints live/ready existentes; PostgreSQL crítico. CD-DEV usa gate pré-tráfego; o gate do CD-PROD versionado aguarda a primeira execução (#85). |
 | 11 | Manutenção das ADRs | Buscar antes de decidir, usar MCP, linkar relacionadas, atualizar índice, conferir status no corpo e executar `run_doctor` após alterações. |
 | 12 | Changelog humano | `CHANGELOG.md` existente; mudanças observáveis entram no PR. Workflow `Changelog` falha se o PR não alterar o arquivo, com opt-out pelo label `skip-changelog`. |
 | 13 | SemVer pelo changelog | Processo adotado, com seção publicada `0.1.0`; não inferir incremento por mensagens de commit. |
 | 14 | Tag anotada como fonte da versão | CD-PROD dispara pela tag anotada `vX.Y.Z` em `main` e injeta `X.Y.Z+<sha curto>`; nenhum arquivo de projeto guarda a versão. |
 | 15 | Git Flow simplificado | Feature de `develop`, hotfix de `main`; sem branches `release/*` por padrão. |
 | 16 | Estratégias de merge | Feature por squash; release, hotfix e back-merge por merge commit. Rulesets por branch (`main` só merge commit; `develop` squash/merge), rebase desabilitado, check `Branch policy` para origem e método, `Merge guard` pós-merge e `Back-merge` automático após CD-PROD; ver [fluxo Git](fluxo-git.md). |
-| 17 | Release por tag, build único | CD de produção dispara pela tag, mas ainda recompila a partir do código, sem artefato único nem GitHub Release (#85). |
-| 18 | Pré-releases descartáveis de develop | CD-DEV calcula `X.Y.Z-dev.<run>+<sha>` com histórico completo e guarda o pacote como artefato por sete dias. |
+| 17, 23 | Release e build único | CD-PROD versionado publica imagens e GitHub Release pela tag e promove a imagem por digest; primeira execução pendente. Disparo por push em `main` da ADR 23 ainda não implementado (#85). |
+| 18, 24 | Pré-releases descartáveis de develop | CD-DEV publica imagens identificadas pelo commit e implanta no Cloud Run. Retenção de sete dias no registry confirmada pelo mantenedor. |
 | 19 | Versão do build em runtime | `version` em `/health/live` e log na subida, lidos do `AssemblyInformationalVersionAttribute`; smoke tests conferem a versão implantada. Sem telemetria no projeto. |
 | 20 | Inputs exatos e imutáveis | Pacotes com versões explícitas e bases Docker/Compose por digest; SDK, actions, runners, lockfiles e automação de atualização pendentes (#94). |
 
@@ -35,8 +35,8 @@ As decisões gerais vivem no repositório de **ADRs**, acessível pelo MCP `adrs
 - **Projeção anual idempotente:** a aplicação identifica meses faltantes e a unicidade por molde/período impede duplicação. Uma corrida concorrente pode retornar conflito; não há garantia de implementação por `ON CONFLICT DO NOTHING`.
 - **Split numérico e soft delete:** a fração representa a parte do owner; moldes inativos continuam disponíveis para histórico.
 - **Isolamento na aplicação:** filtros por owner, não RLS. Ao consultar moldes inativos ignorando filtros, o repositório deve reaplicar explicitamente o owner.
-- **Azure Web App F1 e Neon pooler:** operação sujeita a cold start; conexões Neon requerem SSL. O PostgreSQL local de testes tem configuração própria.
-- **HSTS na API, redirecionamento na borda:** fora de Development a API envia HSTS com `max-age` de 1 ano e `includeSubDomains`, sem `preload` (`*.azurewebsites.net` não é elegível). A API não redireciona HTTP; o "HTTPS Only" do App Service deve estar ativo em DEV e PROD.
+- **Cloud Run e Neon:** desenvolvimento já usa Cloud Run; o CD de produção versionado passa a valer após integração em `main` e primeira execução. Conexões Neon requerem SSL; o PostgreSQL local de testes tem configuração própria.
+- **HSTS na API, redirecionamento na borda:** fora de Development a API envia HSTS com `max-age` de 1 ano e `includeSubDomains`, sem `preload`. A API não redireciona HTTP.
 - **Rotas sob `/api/v1`:** cutover sem aliases das rotas antigas; consumidores precisam usar o prefixo versionado. Contratos atuais em [API](api.md).
 - **Schema físico derivado, não duplicado:** migrations são a origem versionada. O SQL gerado para a revisão/intervalo pertinente é a referência física; gere sob demanda conforme [schema](schema.md), sem manter um DDL manual ou anexar o artefato por rotina.
 
@@ -48,13 +48,13 @@ Atualize o estado de cada item quando houver evidência de implementação; issu
 |---|---|---|
 | #86 | 9 | Coleção vazia retorna 204 em `ResultExtensions`; deveria retornar `200 []`. Mudança exige coordenação com o frontend. |
 | #87 | 6 | `Program.cs` aplica migrations no startup em Development. |
-| #83 | 6 | CD executa `dotnet ef database update` do código-fonte, sem bundle único associado à release. |
-| #97 | 6 | Definir execução de migrations no fluxo Docker/Compose; atualmente é manual. |
+| #83 | 6 | O CD-PROD versionado usa a imagem de migrations com bundle; a integração à release aguarda a primeira execução (#85). |
+| #97 | 6 | O Compose local que simula Production executa o bundle antes da API; o fluxo de deploy Docker/Compose ainda precisa ser definido e integrado. |
 | #88 | 1 | Faltam testes de arquitetura no CI; `SharedBillsEndpoint` define owner e deriva ano/mês no endpoint. |
 | #89 | 8 | Bogus ainda não está instalado. |
 | #90 | 3 | Alinhar `type`, `instance` e códigos ao contrato da ADR; atualmente `instance` representa a rota, não a ocorrência. |
 | #91 | 7 | Datas/períodos derivados em UTC sem fuso de negócio; expiração usa `<=` em `PersonAccessLinksService` e `<` em `SharedPagesTokenService`. |
-| #85 | 17, 10 | Produção recompila no run da tag, sem artefato único, GitHub Release nem gate pré-tráfego; os smoke tests de `/live` e `/ready` rodam somente depois do deploy. |
+| #85 | 17, 23, 10 | CD-PROD versionado publica imagens e GitHub Release e prevê gate pré-tráfego, mas aguarda validação real. O disparo automático por push em `main` da ADR 23 permanece pendente. |
 | #94 | 20 | Faltam SDK exato em `global.json`, actions por SHA, runners versionados, digest do Postgres no CI, lockfiles/restore travado e atualização automatizada. Bases Docker e Compose já estão fixadas por digest. |
 
 ### Divergências adicionais a triar
@@ -72,4 +72,4 @@ Achados da revisão documental, **sem issue vinculada nesta revisão**. Não sã
 
 As regras são as ADRs; a execução autorizada fica na [skill release](../.claude/skills/release/SKILL.md), e a auditoria na [pre-commit-check](../.claude/skills/pre-commit-check/SKILL.md). Não duplique os comandos neste índice.
 
-As pipelines ainda não implementam integralmente a ADR 17 (#85). `Changed` sem quebra não tem incremento explícito na tabela da ADR 13: confirmar a classificação com o responsável, sem assumir MINOR automaticamente.
+As pipelines ainda não implementam integralmente a ADR 23 (#85). `Changed` sem quebra não tem incremento explícito na tabela da ADR 13: confirmar a classificação com o responsável, sem assumir MINOR automaticamente.

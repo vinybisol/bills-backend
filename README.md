@@ -73,7 +73,7 @@ O `src/Api/appsettings.json` versionado só contém valores comuns a todos os am
 | `Cors:AllowedOrigins` | `Cors__AllowedOrigins__0`, `Cors__AllowedOrigins__1`, ... | Origens do frontend liberadas por CORS: `scheme://host[:port]`, sem curinga, caminho ou barra final. |
 
 - **Local:** copie `src/Api/appsettings.Development.example.json` para `src/Api/appsettings.Development.json` (git-ignored) e ajuste. O frontend Angular roda em `http://localhost:4200`.
-- **Azure App Service (dev e prod):** defina as variáveis acima nas configurações do App Service. Em dev, `Cors__AllowedOrigins__0=http://localhost:4200` (o frontend de dev roda na máquina local). O modelo `src/Api/appsettings.Production.example.json` lista as chaves.
+- **Cloud Run:** configure as variáveis nos serviços `bills-backend-api-dev` e `bills-backend-api` e as conexões de migrations nos jobs `bills-backend-migration-dev` e `bills-backend-migration`, com bancos separados. Não registre segredos no repositório. O modelo `src/Api/appsettings.Production.example.json` lista as chaves da API.
 - Arquivos `appsettings.<Ambiente>.json` e `*.example.json` **nunca** são publicados nem entram na imagem Docker (`Api.csproj`/`.dockerignore`): o deploy leva só o `appsettings.json`.
 
 ## 🛠️ Execução local
@@ -84,13 +84,18 @@ Os exemplos de configuração de variável abaixo usam **PowerShell**. Se Docker
 
 **Com Docker (aplicação + PostgreSQL local, ambiente `Production`):**
 
-1. `docker compose up -d --build` — sobe o banco `bills_dev` (porta 5433 no host, volume persistente) e a API em `http://localhost:8080`. Credenciais e segredos locais já estão fixos no `compose.yml`.
-2. Aplique as migrations conforme [Migrations locais](#migrations-locais). Não são aplicadas automaticamente pelo Compose nem pelo startup em Production.
-3. Confira `http://localhost:8080/api/v1/health/ready` após as migrations. `docker compose down` para os serviços e mantém o volume; remover o volume apaga os dados.
+1. `docker compose up -d --build` — sobe o banco `bills_dev` (porta 5433 no host, volume persistente), aplica as migrations pelo container one-shot e inicia a API em `http://localhost:8080`. Credenciais e segredos locais já estão fixos no `compose.yml`.
+2. Confira `http://localhost:8080/api/v1/health/ready` após a conclusão das migrations. `docker compose down` para os serviços e mantém o volume; remover o volume apaga os dados.
 
 O frontend Angular local (`ng serve`, `http://localhost:4200`) é liberado por CORS via `Cors__AllowedOrigins__0` no `compose.yml` (obrigatória — sem ela a API não sobe). Para outra origem, altere essa variável — a política continua sem curinga e sem credenciais.
 
 A imagem (`Dockerfile`) usa bases fixadas por digest, roda como usuário não-root e recebe a versão por `--build-arg VERSION=X.Y.Z` (padrão `0.0.0-local`), exposta em `/api/v1/health/live`. Para integração use o banco separado de `compose.test.yml`, conforme [Testes](docs/testes.md#banco-para-integração).
+
+**Imagens para teste:** o workflow `Docker Image CI` publica as imagens da API e de migrations no Artifact Registry em pushes para `feature/*` ou execução manual. Cada execução usa uma versão de CI exclusiva, não uma versão de release. O workflow confere os digests publicados e apresenta as referências no resumo. Use o digest, não apenas a tag, ao selecionar uma imagem.
+
+A imagem de migrations contém o `efbundle` self-contained e usa `ConnectionStrings__Neon` no ambiente do container, sem parâmetros de inicialização. Para Neon, configure uma conexão **direta, sem pooler**, com TLS e credenciais próprias para migrations; não grave nem imprima o segredo. A versão da aplicação é gravada no bundle e no label OCI `org.opencontainers.image.version`; `efbundle --version` informa a versão do EF Core. A integração do bundle à release aguarda validação no primeiro CD-PROD (#85).
+
+**Deploy no Cloud Run:** o CD-DEV publica imagens identificadas pelo commit no Artifact Registry. O CD-PROD versionado publica imagens pela tag anotada e cria a GitHub Release após a publicação; ele passa a valer após sua integração em `main`. Ambos executam o CI e, depois, o job de migrations antes de implantar uma revisão candidata sem tráfego; a revisão só é promovida após conferir liveness, versão e readiness. Os serviços e jobs devem existir, com configuração e permissões já provisionadas. Uma falha interrompe o fluxo; se a migration falhar, investigue o estado do banco antes de uma nova tentativa. O primeiro deploy de produção no Cloud Run ainda precisa ser validado.
 
 **Sem Docker:**
 
@@ -101,7 +106,7 @@ A imagem (`Dockerfile`) usa bases fixadas por digest, roda como usuário não-ro
 
 ### Migrations locais
 
-O tooling EF monta o contexto pelo host da API (`--startup-project src\Api`), com a mesma configuração da aplicação: `ConnectionStrings:Neon`, normalizada como no runtime (aceita URI do Neon). Sem `ASPNETCORE_ENVIRONMENT`, o tooling usa `Development`, ou seja, o `src/Api/appsettings.Development.json`:
+Restaure a ferramenta local fixada com `dotnet tool restore`. O tooling EF monta o contexto pelo host da API (`--startup-project src\Api`), com a mesma configuração da aplicação: `ConnectionStrings:Neon`, normalizada como no runtime (aceita URI do Neon). Sem `ASPNETCORE_ENVIRONMENT`, o tooling usa `Development`, ou seja, o `src/Api/appsettings.Development.json`:
 
 ```powershell
 dotnet ef database update --project src\Data --startup-project src\Api
@@ -116,6 +121,6 @@ dotnet ef database update --project src\Data --startup-project src\Api
 
 `--connection "<string>"` também troca o banco-alvo, mas exige formato chave-valor (não passa pela normalização de URI) e não dispensa `ConnectionStrings:Neon`, validada ao montar o host. Antes de executar, confirme host, porta e nome do banco-alvo, sem imprimir credenciais; `dotnet ef dbcontext info --project src\Data --startup-project src\Api` mostra o destino. Não use o banco de testes como banco de desenvolvimento.
 
-Migrations locais são manuais; ambientes compartilhados usam o CD (ADR 6). Falha exige parar e investigar, sem rollback automático. Para consultar o schema físico, gere SQL das migrations **somente quando pertinente**, conforme [Schema](docs/schema.md); não há DDL manual ou artefato SQL mantido no repositório.
+No desenvolvimento sem Docker, migrations locais são manuais; o Compose com ambiente `Production` simula o deploy e aplica migrations antes da API. Ambientes compartilhados usam o CD (ADR 6). Falha exige parar e investigar, sem rollback automático. Para consultar o schema físico, gere SQL das migrations **somente quando pertinente**, conforme [Schema](docs/schema.md); não há DDL manual ou artefato SQL mantido no repositório.
 
 > Guias humanos estão em `docs/`; `CLAUDE.md` contém apenas as instruções de trabalho dos agentes.

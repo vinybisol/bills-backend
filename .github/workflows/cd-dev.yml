@@ -3,13 +3,17 @@ name: CD-DEV
 on:
   push:
     branches: [develop]
-  workflow_dispatch: 
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 env:
-  DOTNET_VERSION: '10.0.x'
+  GCP_PROJECT: bills-gcp-517214
+  GCP_REGION: southamerica-east1
+  REGISTRY: southamerica-east1-docker.pkg.dev/bills-gcp-517214/bills-backend-gcp-repo
+  SERVICE: bills-backend-api-dev
+  MIGRATION_JOB: bills-backend-migration-dev
 
 jobs:
   build-and-test:
@@ -17,97 +21,201 @@ jobs:
     uses: ./.github/workflows/ci.yml
     secrets: inherit
 
-  deploy:
-    name: Deploy to Azure Web App (DEV)
-    runs-on: ubuntu-latest
-    environment: development
+  publish:
+    name: Publish development images
+    runs-on: ubuntu-24.04
     needs: build-and-test
-    
-    # --- A MÁGICA ACONTECE AQUI ---
-    # MAPEIA O OUTPUT DO STEP PARA O OUTPUT DO JOB
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
     outputs:
-      webapp_url: ${{ steps.deploy_step.outputs.webapp-url }}
-      version: ${{ steps.version.outputs.informational }}
+      informational: ${{ steps.version.outputs.informational }}
+      tag: ${{ steps.version.outputs.tag }}
+      api-digest: ${{ steps.api.outputs.digest }}
+      migrations-digest: ${{ steps.migrations.outputs.digest }}
 
     steps:
       - name: Checkout tested commit
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.sha }}
-          # Full history and tags: the pre-release version derives from the latest reachable tag (ADR 18).
-          fetch-depth: 0
+          persist-credentials: false
 
-      # <latest reachable vX.Y.Z>-dev.<run number>+<short sha>; 0.0.0 when no release tag is reachable.
-      - name: Compute pre-release version
+      - name: Identify development build
         id: version
         run: |
-          tag=$(git tag --merged HEAD --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
-          base="${tag#v}"
-          version="${base:-0.0.0}-dev.${GITHUB_RUN_NUMBER}"
-          informational="${version}+$(git rev-parse --short=7 HEAD)"
+          version="0.0.0-dev.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "informational=$informational" >> "$GITHUB_OUTPUT"
-          echo "Pre-release version: $informational" >> "$GITHUB_STEP_SUMMARY"
+          echo "informational=${version}+${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+          echo "tag=dev-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 
-      - name: Setup .NET 10
-        uses: actions/setup-dotnet@v6
+      - name: Authenticate to Artifact Registry
+        id: registry-auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
+          token_format: access_token
+          access_token_lifetime: 3600s
+          workload_identity_provider: projects/248471887734/locations/global/workloadIdentityPools/github-bills-backend-pool/providers/github-bills-backend-provider
+          service_account: github-bills-backend-service-a@bills-gcp-517214.iam.gserviceaccount.com
+          project_id: bills-gcp-517214
+          create_credentials_file: false
+          export_environment_variables: false
 
-      - name: Restore
-        run: dotnet restore BillsBackend.slnx
+      - name: Log in to Artifact Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: southamerica-east1-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.registry-auth.outputs.access_token }}
 
-      - name: Publish
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.39.1
+          driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+
+      - name: Build and publish API image
+        id: api
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: final
+          platforms: linux/amd64
+          push: true
+          provenance: mode=max
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            INFORMATIONAL_VERSION=${{ steps.version.outputs.informational }}
+          tags: ${{ env.REGISTRY }}/bills-backend-api:${{ steps.version.outputs.tag }}
+
+      - name: Build and publish migrations image
+        id: migrations
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: migrations
+          platforms: linux/amd64
+          push: true
+          provenance: mode=max
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            INFORMATIONAL_VERSION=${{ steps.version.outputs.informational }}
+          tags: ${{ env.REGISTRY }}/bills-backend-migrations:${{ steps.version.outputs.tag }}
+
+      - name: Verify published image digests
         env:
-          VERSION: ${{ steps.version.outputs.version }}
-          INFORMATIONAL_VERSION: ${{ steps.version.outputs.informational }}
-        run: dotnet publish src/Api/Api.csproj -c Release -r linux-x64 --self-contained true -p:PublishReadyToRun=true -p:Version="$VERSION" -p:InformationalVersion="$INFORMATIONAL_VERSION" -o '${{ github.workspace }}/bill-api'
-
-      # Disposable pre-release artifact (ADR 18): kept for seven days, never promoted to production.
-      - name: Upload pre-release artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: bills-api-${{ steps.version.outputs.version }}
-          path: ${{ github.workspace }}/bill-api
-          retention-days: 7
-          if-no-files-found: error
-
-      - name: Install dotnet-ef
+          IMAGE_TAG: ${{ steps.version.outputs.tag }}
+          API_DIGEST: ${{ steps.api.outputs.digest }}
+          MIGRATIONS_DIGEST: ${{ steps.migrations.outputs.digest }}
         run: |
-          dotnet tool install --global dotnet-ef --version 10.0.12
-          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+          for pair in "api=$API_DIGEST" "migrations=$MIGRATIONS_DIGEST"; do
+            name="${pair%%=*}"
+            expected="${pair#*=}"
+            if ! [[ "$expected" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::Invalid $name image digest."
+              exit 1
+            fi
+            image="$REGISTRY/bills-backend-$name"
+            actual=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$image:$IMAGE_TAG" | jq -er .digest)
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::Published $name image digest does not match the build."
+              exit 1
+            fi
+            echo "- $name: \`$image:$IMAGE_TAG@$expected\`" >> "$GITHUB_STEP_SUMMARY"
+          done
 
-      - name: Apply database migrations
-        run: dotnet ef database update --project src/Data/Data.csproj --startup-project src/Api/Api.csproj --configuration Release
-        env:
-          ConnectionStrings__Neon: ${{ secrets.NEON_CONNECTION_STRING }}
-          ASPNETCORE_ENVIRONMENT: Production
+  deploy:
+    name: Deploy to Cloud Run (DEV)
+    runs-on: ubuntu-24.04
+    environment: development
+    needs: publish
+    timeout-minutes: 30
+    concurrency:
+      group: cloud-run-development
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
 
-      - name: Deploy to Azure Web App
-        id: deploy_step 
-        uses: azure/webapps-deploy@v3
+    steps:
+      - name: Checkout tested commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
-          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
-          package: '${{ github.workspace }}/bill-api'
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
-      - name: Exibir link
-        run: echo "${{ steps.deploy_step.outputs.webapp-url }}" 
-  
-  smoke-test-live:
-    name: Check Liveness
-    needs: deploy
-    uses: ./.github/workflows/check-availability.yml
-    with:
-      # AGORA VOCÊ ACESSA VIA CONTEXTO 'NEEDS' DO JOB PAI
-      url: ${{ needs.deploy.outputs.webapp_url }}/api/v1/health/live
-      # Proves which build is serving, not just that some build answers (ADR 19).
-      expected-version: ${{ needs.deploy.outputs.version }}
-      
-  smoke-test-ready:
-    name: Check Readiness
-    needs: deploy
-    uses: ./.github/workflows/check-availability.yml
-    with:
-      # AGORA VOCÊ ACESSA VIA CONTEXTO 'NEEDS' DO JOB PAI
-      url: ${{ needs.deploy.outputs.webapp_url }}/api/v1/health/ready
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/248471887734/locations/global/workloadIdentityPools/github-bills-backend-pool/providers/github-bills-backend-provider
+          service_account: github-bills-backend-service-a@bills-gcp-517214.iam.gserviceaccount.com
+          project_id: bills-gcp-517214
+
+      - name: Set up Google Cloud CLI
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        with:
+          version: '550.0.0'
+          project_id: ${{ env.GCP_PROJECT }}
+
+      - name: Apply development migrations
+        env:
+          DIGEST: ${{ needs.publish.outputs.migrations-digest }}
+        run: |
+          gcloud run jobs update "$MIGRATION_JOB" \
+            --project "$GCP_PROJECT" --region "$GCP_REGION" \
+            --image "$REGISTRY/bills-backend-migrations@$DIGEST" \
+            --tasks 1 --parallelism 1 --max-retries 0 --quiet
+          gcloud run jobs execute "$MIGRATION_JOB" \
+            --project "$GCP_PROJECT" --region "$GCP_REGION" --wait --quiet
+
+      - name: Deploy candidate without traffic
+        id: candidate
+        env:
+          DIGEST: ${{ needs.publish.outputs.api-digest }}
+        run: |
+          gcloud run deploy "$SERVICE" \
+            --project "$GCP_PROJECT" --region "$GCP_REGION" \
+            --image "$REGISTRY/bills-backend-api@$DIGEST" \
+            --no-traffic --tag candidate --quiet
+          if ! candidate=$(gcloud run services describe "$SERVICE" \
+            --project "$GCP_PROJECT" --region "$GCP_REGION" \
+            --format=json | jq -er '.status.traffic[] | select(.tag == "candidate") | [.url, .revisionName] | @tsv'); then
+            echo "::error::Could not retrieve the candidate revision."
+            exit 1
+          fi
+          IFS=$'\t' read -r url revision <<< "$candidate"
+          if [ -z "$url" ] || [ -z "$revision" ]; then
+            echo "::error::Candidate URL or revision is missing."
+            exit 1
+          fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+
+      - name: Verify candidate liveness and readiness
+        env:
+          URL: ${{ steps.candidate.outputs.url }}
+          EXPECTED_VERSION: ${{ needs.publish.outputs.informational }}
+        run: |
+          for attempt in $(seq 1 10); do
+            if curl --fail --silent --show-error --connect-timeout 5 --max-time 10 \
+                "$URL/api/v1/health/live" | jq -e --arg version "$EXPECTED_VERSION" '.version == $version' > /dev/null \
+              && curl --fail --silent --show-error --connect-timeout 5 --max-time 10 \
+                "$URL/api/v1/health/ready" > /dev/null; then
+              exit 0
+            fi
+            echo "Candidate not ready on attempt $attempt."
+            sleep 10
+          done
+          echo "::error::Candidate did not become ready with the expected version."
+          exit 1
+
+      - name: Promote verified revision
+        env:
+          REVISION: ${{ steps.candidate.outputs.revision }}
+          VERSION: ${{ needs.publish.outputs.informational }}
+        run: |
+          gcloud run services update-traffic "$SERVICE" \
+            --project "$GCP_PROJECT" --region "$GCP_REGION" \
+            --to-revisions "$REVISION=100" --quiet
+          echo "Deployed revision \`$REVISION\` with version \`$VERSION\`." >> "$GITHUB_STEP_SUMMARY"
