@@ -23,7 +23,7 @@ As decisões gerais vivem no repositório de **ADRs**, acessível pelo MCP `adrs
 | 15 | Git Flow simplificado | Feature de `develop`, hotfix de `main`; sem branches `release/*` por padrão. |
 | 16 | Estratégias de merge | Feature por squash; release, hotfix e back-merge por merge commit. Rulesets por branch (`main` só merge commit; `develop` squash/merge), rebase desabilitado, check `Branch policy` para origem e método, `Merge guard` pós-merge e `Back-merge` automático após CD-PROD; ver [fluxo Git](fluxo-git.md). |
 | 17 | Release por tag, build único | CD de produção dispara pela tag, mas ainda recompila a partir do código, sem artefato único nem GitHub Release (#85). |
-| 18 | Pré-releases descartáveis de develop | CD-DEV calcula `X.Y.Z-dev.<run>+<sha>` com histórico completo e guarda o pacote como artefato por sete dias. |
+| 18, 24 | Pré-releases descartáveis de develop | CD-DEV publica imagens identificadas pelo commit e implanta no Cloud Run; primeira execução pendente de validação. Retenção de sete dias no registry confirmada pelo mantenedor. |
 | 19 | Versão do build em runtime | `version` em `/health/live` e log na subida, lidos do `AssemblyInformationalVersionAttribute`; smoke tests conferem a versão implantada. Sem telemetria no projeto. |
 | 20 | Inputs exatos e imutáveis | Pacotes com versões explícitas e bases Docker/Compose por digest; SDK, actions, runners, lockfiles e automação de atualização pendentes (#94). |
 
@@ -35,8 +35,8 @@ As decisões gerais vivem no repositório de **ADRs**, acessível pelo MCP `adrs
 - **Projeção anual idempotente:** a aplicação identifica meses faltantes e a unicidade por molde/período impede duplicação. Uma corrida concorrente pode retornar conflito; não há garantia de implementação por `ON CONFLICT DO NOTHING`.
 - **Split numérico e soft delete:** a fração representa a parte do owner; moldes inativos continuam disponíveis para histórico.
 - **Isolamento na aplicação:** filtros por owner, não RLS. Ao consultar moldes inativos ignorando filtros, o repositório deve reaplicar explicitamente o owner.
-- **Azure Web App F1 e Neon pooler:** operação sujeita a cold start; conexões Neon requerem SSL. O PostgreSQL local de testes tem configuração própria.
-- **HSTS na API, redirecionamento na borda:** fora de Development a API envia HSTS com `max-age` de 1 ano e `includeSubDomains`, sem `preload` (`*.azurewebsites.net` não é elegível). A API não redireciona HTTP; o "HTTPS Only" do App Service deve estar ativo em DEV e PROD.
+- **Cloud Run em desenvolvimento, Azure Web App F1 em produção e Neon:** operação sujeita a cold start; conexões Neon requerem SSL. O PostgreSQL local de testes tem configuração própria.
+- **HSTS na API, redirecionamento na borda:** fora de Development a API envia HSTS com `max-age` de 1 ano e `includeSubDomains`, sem `preload` (`*.azurewebsites.net` não é elegível). A API não redireciona HTTP; o "HTTPS Only" do App Service de produção deve estar ativo.
 - **Rotas sob `/api/v1`:** cutover sem aliases das rotas antigas; consumidores precisam usar o prefixo versionado. Contratos atuais em [API](api.md).
 - **Schema físico derivado, não duplicado:** migrations são a origem versionada. O SQL gerado para a revisão/intervalo pertinente é a referência física; gere sob demanda conforme [schema](schema.md), sem manter um DDL manual ou anexar o artefato por rotina.
 
