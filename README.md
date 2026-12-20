@@ -73,8 +73,7 @@ O `src/Api/appsettings.json` versionado só contém valores comuns a todos os am
 | `Cors:AllowedOrigins` | `Cors__AllowedOrigins__0`, `Cors__AllowedOrigins__1`, ... | Origens do frontend liberadas por CORS: `scheme://host[:port]`, sem curinga, caminho ou barra final. |
 
 - **Local:** copie `src/Api/appsettings.Development.example.json` para `src/Api/appsettings.Development.json` (git-ignored) e ajuste. O frontend Angular roda em `http://localhost:4200`.
-- **Cloud Run (dev):** configure as variáveis no serviço `bills-backend-api-dev` e a conexão de migrations no job `bills-backend-migration-dev`, sem registrar segredos no repositório. O modelo `src/Api/appsettings.Production.example.json` lista as chaves da API.
-- **Azure App Service (prod):** defina as variáveis acima nas configurações do App Service.
+- **Cloud Run:** configure as variáveis nos serviços `bills-backend-api-dev` e `bills-backend-api` e as conexões de migrations nos jobs `bills-backend-migration-dev` e `bills-backend-migration`, com bancos separados. Não registre segredos no repositório. O modelo `src/Api/appsettings.Production.example.json` lista as chaves da API.
 - Arquivos `appsettings.<Ambiente>.json` e `*.example.json` **nunca** são publicados nem entram na imagem Docker (`Api.csproj`/`.dockerignore`): o deploy leva só o `appsettings.json`.
 
 ## 🛠️ Execução local
@@ -94,9 +93,9 @@ A imagem (`Dockerfile`) usa bases fixadas por digest, roda como usuário não-ro
 
 **Imagens para teste:** o workflow `Docker Image CI` publica as imagens da API e de migrations no Artifact Registry em pushes para `feature/*` ou execução manual. Cada execução usa uma versão de CI exclusiva, não uma versão de release. O workflow confere os digests publicados e apresenta as referências no resumo. Use o digest, não apenas a tag, ao selecionar uma imagem.
 
-A imagem de migrations contém o `efbundle` self-contained e usa `ConnectionStrings__Neon` no ambiente do container, sem parâmetros de inicialização. Para Neon, configure uma conexão **direta, sem pooler**, com TLS e credenciais próprias para migrations; não grave nem imprima o segredo. A versão da aplicação é gravada no bundle e no label OCI `org.opencontainers.image.version`; `efbundle --version` informa a versão do EF Core. A integração ao fluxo de release e deploy fica para a #85.
+A imagem de migrations contém o `efbundle` self-contained e usa `ConnectionStrings__Neon` no ambiente do container, sem parâmetros de inicialização. Para Neon, configure uma conexão **direta, sem pooler**, com TLS e credenciais próprias para migrations; não grave nem imprima o segredo. A versão da aplicação é gravada no bundle e no label OCI `org.opencontainers.image.version`; `efbundle --version` informa a versão do EF Core. A integração do bundle à release aguarda validação no primeiro CD-PROD (#85).
 
-**Deploy de desenvolvimento:** o CD-DEV executa o CI e publica imagens identificadas pelo commit no Artifact Registry. Em seguida, atualiza e executa o job de migrations, implanta uma revisão candidata sem tráfego e só a promove após conferir liveness, versão e readiness. O serviço e o job devem existir, com configuração e permissões já provisionadas. Uma falha interrompe o fluxo; se a migration falhar, investigue o estado do banco antes de uma nova tentativa. A primeira execução no Cloud Run ainda precisa ser validada após o merge.
+**Deploy no Cloud Run:** o CD-DEV publica imagens identificadas pelo commit no Artifact Registry. O CD-PROD versionado publica imagens pela tag anotada e cria a GitHub Release após a publicação; ele passa a valer após sua integração em `main`. Ambos executam o CI e, depois, o job de migrations antes de implantar uma revisão candidata sem tráfego; a revisão só é promovida após conferir liveness, versão e readiness. Os serviços e jobs devem existir, com configuração e permissões já provisionadas. Uma falha interrompe o fluxo; se a migration falhar, investigue o estado do banco antes de uma nova tentativa. O primeiro deploy de produção no Cloud Run ainda precisa ser validado.
 
 **Sem Docker:**
 

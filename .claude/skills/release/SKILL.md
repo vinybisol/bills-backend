@@ -32,9 +32,9 @@ gh pr list --base develop --state open
 
 ### Automação vigente
 
-Leia os workflows antes de executar. O CD-PROD dispara pelo **push da tag anotada** `vX.Y.Z`, não pelo merge em `main`, e falha se a tag não for anotada, fugir do formato ou não apontar para um commit de `main`. A versão vem só da tag. Build único, GitHub Release e gate pré-tráfego seguem pendentes (#85); tag sozinha não publica a GitHub Release. Não crie GitHub Release manualmente como substituto da pipeline.
+Leia os workflows antes de executar. O CD-PROD versionado dispara pelo **push da tag anotada** `vX.Y.Z`, não pelo merge em `main`, e falha se a tag não for anotada, fugir do formato, não apontar para um commit de `main` ou divergir da primeira versão do changelog. Após a aprovação de `production`, publica imagens, cria a GitHub Release e implanta no Cloud Run com gate pré-tráfego. A primeira execução desse fluxo ainda precisa ser validada. Não crie GitHub Release manualmente como substituto da pipeline.
 
-Não confunda esse estado transitório com a ADR 17: o alvo continua sendo release por tag, build único e promoção condicionada à readiness. Acompanhe o run disparado pela tag, sem reutilizar cegamente o procedimento de deploy por branch.
+Não confunda esse estado transitório com a ADR 23: o disparo automático por push em `main` ainda não foi implementado. Acompanhe o run disparado pela tag, sem reutilizar cegamente o procedimento de deploy por branch.
 
 Checks obrigatórios em `develop` e `main`: `CI result`, `Changelog updated` e `Branch policy`. O segundo exige alteração em `CHANGELOG.md` no diff do PR ou o label `skip-changelog` (seção 7); o terceiro valida a origem do PR e comenta o método de merge esperado. Rulesets sem bypass: `main` aceita só merge commit; `develop`, squash ou merge commit; rebase está desabilitado. O workflow `Merge guard` abre issue se um merge chegar com o método errado. Proteções esperadas para tags e produção: rulesets `refs/tags/v*` bloqueando atualização e exclusão (ADR 14) e environment `production` com aprovação obrigatória e restrito a tags `v*`. Resumo em [fluxo Git](../../../docs/fluxo-git.md). Confira-as somente leitura:
 
@@ -45,7 +45,7 @@ gh api 'repos/{owner}/{repo}/environments/production' --jq '{rules: [.protection
 
 Se faltarem, registre a limitação e peça confirmação explícita antes do push da tag; não as altere sem autorização.
 
-Confirme com o usuário as configurações obrigatórias do App Service de destino, conforme README, sem imprimir segredos. Migrations, compatibilidade e recuperação seguem ADR 6; falha interrompe promoção, não dispara rollback automático.
+Confirme com o usuário os recursos e configurações obrigatórios do Cloud Run de produção, conforme README, sem imprimir segredos. Migrations, compatibilidade e recuperação seguem ADR 6; falha interrompe promoção, não dispara rollback automático.
 
 ### Pré-release validada em desenvolvimento
 
@@ -135,14 +135,14 @@ O run correto é o evento `push` da tag (`headBranch` = `vX.Y.Z`) no SHA da rele
 
 A tag publicada é imutável: nunca a mova, apague ou recrie para "redisparar" o deploy.
 
-- **Falha transitória** (rede, Azure, runner) sem mudança de código: com autorização, reexecute o mesmo run, que mantém tag e SHA: `gh run rerun <run-id> --failed`. Acompanhe-o como acima.
+- **Falha transitória** (rede, GCP, runner) sem mudança de código: com autorização, reexecute o mesmo run, que mantém tag e SHA: `gh run rerun <run-id> --failed`. Acompanhe-o como acima.
 - **Falha que exige correção** (código, migration, configuração versionada): a versão não foi liberada com sucesso. Corrija por hotfix e publique uma nova versão PATCH com sua própria tag; registre no changelog. Não reutilize o número da versão falha.
 - Migration aplicada antes da falha não é revertida automaticamente (ADR 6); avalie compatibilidade com o usuário.
 
 Confirme a URL e a origem CORS a partir da configuração do ambiente, sem hardcode de hostname nesta skill. Só depois do run correto terminar com sucesso, execute probes com prazo finito. Exemplo PowerShell:
 
 ```powershell
-$base = '<url-confirmada-do-app-service>'
+$base = '<url-confirmada-do-cloud-run>'
 $deadline = [DateTimeOffset]::UtcNow.AddMinutes(2)
 foreach ($path in 'live', 'ready') {
     $ok = $false
