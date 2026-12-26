@@ -159,7 +159,7 @@ Confira o banco-alvo no arquivo local e qualquer override de `ConnectionStrings_
 
 Se Docker estiver no WSL, execute o Compose via `wsl -e docker ...` e mantenha a distribuição ativa durante a execução. Não deduza disponibilidade ou indisponibilidade a partir de uma sessão antiga.
 
-Ao terminar, `docker compose -f compose.test.yml down` remove o banco efêmero de testes. Não derrube um banco em uso por outra execução. No CI, o workflow cria um service container PostgreSQL; imagem e pinning são definidos no workflow (pendência #94).
+Ao terminar, `docker compose -f compose.test.yml down` remove o banco efêmero de testes. Não derrube um banco em uso por outra execução. No CI, o workflow cria um service container PostgreSQL; a imagem é fixada por digest no workflow.
 
 ### Troubleshooting de testes
 

@@ -78,7 +78,7 @@ O `src/Api/appsettings.json` versionado só contém valores comuns a todos os am
 
 ## 🛠️ Execução local
 
-Pré-requisitos: SDK .NET compatível com `net10.0` e MTP, PostgreSQL e, para os comandos EF, `dotnet-ef` na versão exata de `Microsoft.EntityFrameworkCore.Design` em `Directory.Packages.props`. Confira com `dotnet ef --version`; se necessário, instale/atualize a ferramenta com `--version <versao-exata>`. O pinning do SDK local/CI está pendente na #94.
+Pré-requisitos: SDK .NET compatível com `net10.0` e MTP, PostgreSQL e, para os comandos EF, `dotnet-ef` na versão exata de `Microsoft.EntityFrameworkCore.Design` em `Directory.Packages.props`. Confira com `dotnet ef --version`; se necessário, instale/atualize a ferramenta com `--version <versao-exata>`. O CI fixa o SDK do `Dockerfile`; o pinning do SDK local (`global.json`) está pendente na #94.
 
 Os exemplos de configuração de variável abaixo usam **PowerShell**. Se Docker estiver no WSL, use `wsl -e docker ...` para os comandos Docker. Não é necessário mudar o banco-alvo dos comandos EF executados no host.
 
@@ -91,11 +91,20 @@ O frontend Angular local (`ng serve`, `http://localhost:4200`) é liberado por C
 
 A imagem (`Dockerfile`) usa bases fixadas por digest, roda como usuário não-root e recebe a versão por `--build-arg VERSION=X.Y.Z` (padrão `0.0.0-local`), exposta em `/api/v1/health/live`. Para integração use o banco separado de `compose.test.yml`, conforme [Testes](docs/testes.md#banco-para-integração).
 
-**Imagens para teste:** o workflow `Docker Image CI` publica as imagens da API e de migrations no Artifact Registry em pushes para `feature/*` ou execução manual. Cada execução usa uma versão de CI exclusiva, não uma versão de release. O workflow confere os digests publicados e apresenta as referências no resumo. Use o digest, não apenas a tag, ao selecionar uma imagem.
+**Imagens para teste:** imagens da API e de migrations são publicadas no Artifact Registry pelo CD-DEV (tag `dev-<sha>`). Use o digest, não apenas a tag, ao selecionar uma imagem.
 
 A imagem de migrations contém o `efbundle` self-contained e usa `ConnectionStrings__Neon` no ambiente do container, sem parâmetros de inicialização. Para Neon, configure uma conexão **direta, sem pooler**, com TLS e credenciais próprias para migrations; não grave nem imprima o segredo. A versão da aplicação é gravada no bundle e no label OCI `org.opencontainers.image.version`; `efbundle --version` informa a versão do EF Core. A integração do bundle à release aguarda validação no primeiro CD-PROD (#85).
 
-**Deploy no Cloud Run:** o CD-DEV publica imagens identificadas pelo commit no Artifact Registry. O CD-PROD versionado publica imagens pela tag anotada e cria a GitHub Release após a publicação; ele passa a valer após sua integração em `main`. Ambos executam o CI e, depois, o job de migrations antes de implantar uma revisão candidata sem tráfego; a revisão só é promovida após conferir liveness, versão e readiness. Os serviços e jobs devem existir, com configuração e permissões já provisionadas. Uma falha interrompe o fluxo; se a migration falhar, investigue o estado do banco antes de uma nova tentativa. O primeiro deploy de produção no Cloud Run ainda precisa ser validado.
+**Deploy no Cloud Run:** o CD-DEV publica imagens identificadas pelo commit no Artifact Registry. O CD-PROD versionado publica imagens pela tag anotada e cria a GitHub Release **antes** da aprovação de `production`; aprovado, só promove as imagens já publicadas. Ele passa a valer após sua integração em `main`. Os CDs compõem os workflows reutilizáveis `_publish-images.yml`, `_deploy-cloud-run.yml` e `_github-release.yml`. Ambos os CDs executam o CI e, no deploy, o job de migrations antes de implantar uma revisão candidata sem tráfego; a revisão só é promovida após conferir liveness, versão e readiness.
+
+Os workflows leem a infraestrutura de variáveis do GitHub (não são segredos), validadas no início de cada etapa; faltando alguma, a execução falha:
+
+| Escopo | Variáveis |
+|---|---|
+| Repositório | `GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WIF_PROVIDER`, `GCP_SERVICE_ACCOUNT`, `GAR_REGISTRY` (`<host>/<projeto>/<repositório>`) |
+| Environments `development` e `production` | `CLOUD_RUN_SERVICE`, `CLOUD_RUN_MIGRATION_JOB`; opcionalmente `GCP_SERVICE_ACCOUNT`, que substitui a do repositório no deploy |
+
+Os serviços e jobs devem existir, com configuração e permissões já provisionadas. Uma falha interrompe o fluxo; se a migration falhar, investigue o estado do banco antes de uma nova tentativa. O primeiro deploy de produção no Cloud Run ainda precisa ser validado.
 
 **Sem Docker:**
 

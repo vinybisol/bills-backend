@@ -25,7 +25,7 @@ As decisões gerais vivem no repositório de **ADRs**, acessível pelo MCP `adrs
 | 17, 23 | Release e build único | CD-PROD versionado publica imagens e GitHub Release pela tag e promove a imagem por digest; primeira execução pendente. Disparo por push em `main` da ADR 23 ainda não implementado (#85). |
 | 18, 24 | Pré-releases descartáveis de develop | CD-DEV publica imagens identificadas pelo commit e implanta no Cloud Run. Retenção de sete dias no registry confirmada pelo mantenedor. |
 | 19 | Versão do build em runtime | `version` em `/health/live` e log na subida, lidos do `AssemblyInformationalVersionAttribute`; smoke tests conferem a versão implantada. Sem telemetria no projeto. |
-| 20 | Inputs exatos e imutáveis | Pacotes com versões explícitas e bases Docker/Compose por digest; SDK, actions, runners, lockfiles e automação de atualização pendentes (#94). |
+| 20 | Inputs exatos e imutáveis | Pacotes com versões explícitas, bases Docker/Compose e Postgres do CI por digest, actions por SHA, runners versionados e SDK exato no CI; `global.json`, lockfiles e automação de atualização pendentes (#94). |
 
 ## Decisões específicas do projeto
 
@@ -55,7 +55,7 @@ Atualize o estado de cada item quando houver evidência de implementação; issu
 | #90 | 3 | Alinhar `type`, `instance` e códigos ao contrato da ADR; atualmente `instance` representa a rota, não a ocorrência. |
 | #91 | 7 | Datas/períodos derivados em UTC sem fuso de negócio; expiração usa `<=` em `PersonAccessLinksService` e `<` em `SharedPagesTokenService`. |
 | #85 | 17, 23, 10 | CD-PROD versionado publica imagens e GitHub Release e prevê gate pré-tráfego, mas aguarda validação real. O disparo automático por push em `main` da ADR 23 permanece pendente. |
-| #94 | 20 | Faltam SDK exato em `global.json`, actions por SHA, runners versionados, digest do Postgres no CI, lockfiles/restore travado e atualização automatizada. Bases Docker e Compose já estão fixadas por digest. |
+| #94 | 20 | Faltam SDK exato em `global.json`, lockfiles/restore travado e atualização automatizada. Workflows já fixam actions por SHA, runners, SDK do CI e imagens por digest. |
 
 ### Divergências adicionais a triar
 

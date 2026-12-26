@@ -32,7 +32,7 @@ gh pr list --base develop --state open
 
 ### Automação vigente
 
-Leia os workflows antes de executar. O CD-PROD versionado dispara pelo **push da tag anotada** `vX.Y.Z`, não pelo merge em `main`, e falha se a tag não for anotada, fugir do formato, não apontar para um commit de `main` ou divergir da primeira versão do changelog. Após a aprovação de `production`, publica imagens, cria a GitHub Release e implanta no Cloud Run com gate pré-tráfego. A primeira execução desse fluxo ainda precisa ser validada. Não crie GitHub Release manualmente como substituto da pipeline.
+Leia os workflows antes de executar. O CD-PROD versionado dispara pelo **push da tag anotada** `vX.Y.Z`, não pelo merge em `main`, e falha se a tag não for anotada, fugir do formato, não apontar para um commit de `main` ou divergir da primeira versão do changelog. Antes da aprovação de `production`, publica as imagens e cria a GitHub Release; após a aprovação, implanta no Cloud Run com gate pré-tráfego. A primeira execução desse fluxo ainda precisa ser validada. Não crie GitHub Release manualmente como substituto da pipeline.
 
 Não confunda esse estado transitório com a ADR 23: o disparo automático por push em `main` ainda não foi implementado. Acompanhe o run disparado pela tag, sem reutilizar cegamente o procedimento de deploy por branch.
 
