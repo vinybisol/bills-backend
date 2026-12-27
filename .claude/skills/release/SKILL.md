@@ -7,7 +7,7 @@ description: Executa release, hotfix ou back-merge expressamente autorizado, com
 
 Use somente quando o usuário pedir execução de release/hotfix/back-merge. Pedido de análise não autoriza executar esta skill.
 
-Fontes: ADRs 6, 10 e 12–20, `CLAUDE.md` e `docs/decisoes.md`. Antes de cada commit desta execução, rode `pre-commit-check`; corrija bloqueios somente com autorização. Commits não levam trailer `Co-authored-by:`.
+Fontes: ADRs 6, 10 e 12–24, `CLAUDE.md` e [fluxo Git, release e deploy](../../../docs/fluxo-git.md), que concentra as regras operacionais. Antes de cada commit desta execução, rode `pre-commit-check`; corrija bloqueios somente com autorização. Commits não levam trailer `Co-authored-by:`.
 
 ## 1. Confirmar escopo e estado atual
 
@@ -32,9 +32,7 @@ gh pr list --base develop --state open
 
 ### Automação vigente
 
-Leia os workflows antes de executar. O CD-PROD versionado dispara pelo **push da tag anotada** `vX.Y.Z`, não pelo merge em `main`, e falha se a tag não for anotada, fugir do formato, não apontar para um commit de `main` ou divergir da primeira versão do changelog. Antes da aprovação de `production`, publica as imagens e cria a GitHub Release; após a aprovação, implanta no Cloud Run com gate pré-tráfego. A primeira execução desse fluxo ainda precisa ser validada. Não crie GitHub Release manualmente como substituto da pipeline.
-
-Não confunda esse estado transitório com a ADR 23: o disparo automático por push em `main` ainda não foi implementado. Acompanhe o run disparado pela tag, sem reutilizar cegamente o procedimento de deploy por branch.
+Leia os workflows e o [fluxo](../../../docs/fluxo-git.md) antes de executar. O CD-PROD dispara pelo **push da tag anotada** `vX.Y.Z`, não pelo merge em `main`; publica imagens e GitHub Release antes da aprovação de `production` e, aprovado, implanta com gate pré-tráfego. Não crie GitHub Release manualmente como substituto da pipeline.
 
 Checks obrigatórios em `develop` e `main`: `CI result`, `Changelog updated` e `Branch policy`. O segundo exige alteração em `CHANGELOG.md` no diff do PR ou o label `skip-changelog` (seção 7); o terceiro valida a origem do PR e comenta o método de merge esperado. Rulesets sem bypass: `main` aceita só merge commit; `develop`, squash ou merge commit; rebase está desabilitado. O workflow `Merge guard` abre issue se um merge chegar com o método errado. Proteções esperadas para tags e produção: rulesets `refs/tags/v*` bloqueando atualização e exclusão (ADR 14) e environment `production` com aprovação obrigatória e restrito a tags `v*`. Resumo em [fluxo Git](../../../docs/fluxo-git.md). Confira-as somente leitura:
 
@@ -133,11 +131,7 @@ O run correto é o evento `push` da tag (`headBranch` = `vX.Y.Z`) no SHA da rele
 
 ### Falha no run da tag
 
-A tag publicada é imutável: nunca a mova, apague ou recrie para "redisparar" o deploy.
-
-- **Falha transitória** (rede, GCP, runner) sem mudança de código: com autorização, reexecute o mesmo run, que mantém tag e SHA: `gh run rerun <run-id> --failed`. Acompanhe-o como acima.
-- **Falha que exige correção** (código, migration, configuração versionada): a versão não foi liberada com sucesso. Corrija por hotfix e publique uma nova versão PATCH com sua própria tag; registre no changelog. Não reutilize o número da versão falha.
-- Migration aplicada antes da falha não é revertida automaticamente (ADR 6); avalie compatibilidade com o usuário.
+Siga as regras de [falhas e nova tentativa](../../../docs/fluxo-git.md#falhas-e-nova-tentativa): sem redeploy manual, sem mover/apagar/recriar a tag e sem reutilizar o número da versão. Com autorização, a reexecução de falha transitória é `gh run rerun <run-id> --failed`, acompanhada como acima; falha que exige correção segue pela seção Hotfix.
 
 Confirme a URL e a origem CORS a partir da configuração do ambiente, sem hardcode de hostname nesta skill. Só depois do run correto terminar com sucesso, execute probes com prazo finito. Exemplo PowerShell:
 
@@ -168,11 +162,11 @@ foreach ($path in 'live', 'ready') {
 
 O relógio acima mede o prazo de um script operacional, não uma regra de negócio da aplicação. Confira também o conteúdo: `live` saudável com `version` igual a `X.Y.Z+<sha curto da release>` e `ready` com PostgreSQL e migrations saudáveis. Verifique CORS por preflight da origem confirmada.
 
-Probes pós-deploy **não substituem** o gate pré-tráfego exigido pela ADR 10 (#85).
+Probes pós-deploy confirmam o resultado; o gate pré-tráfego já roda no CD.
 
 ## 7. Back-merge e encerramento
 
-Após release/hotfix bem-sucedido, o workflow `Back-merge` abre o PR main → develop automaticamente quando o CD-PROD termina com sucesso. Confira se ele existe antes de criar outro; se não existir (workflow ainda fora de `main`, App não configurado ou falha), abra-o manualmente. Se o deploy falhar, pare para recuperação antes de continuar.
+Após release/hotfix bem-sucedido, o workflow `Back-merge` abre o PR main → develop automaticamente quando o CD-PROD termina com sucesso. Confira se ele existe antes de criar outro; se não existir (App não configurado ou falha), abra-o manualmente. Se o deploy falhar, pare para recuperação antes de continuar.
 
 ```powershell
 gh pr list --base develop --head main --state open

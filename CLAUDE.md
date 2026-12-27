@@ -54,5 +54,5 @@ Instruções para trabalhar neste repositório. Stack: .NET, Minimal APIs, EF Co
 - Trabalhe em branch curta; não faça push direto nas permanentes. PR de feature tem título descritivo no imperativo e `Closes #n` quando aplicável. Aguarde aprovação humana; bypass não é autorização implícita.
 - Commits **sem** trailer `Co-authored-by:`, inclusive squash e merge.
 - ADR 12: mudança observável pelo consumidor adiciona entrada em `[Unreleased]` no mesmo PR. Documentação interna, testes e refactor sem mudança de comportamento não alteram o changelog.
-- ADRs 13, 14 e 17–19: versão escolhida pelo changelog, tag anotada imutável em `main`, release por tag e artefato único; depois, back-merge em `develop`. Estado atual da automação em `docs/decisoes.md`.
+- ADRs 13, 14, 17–19 e 22–23: versão preparada no changelog, tag anotada imutável em `main`, release por tag e artefato único; depois, back-merge em `develop`. Regras operacionais em `docs/fluxo-git.md`.
 - Antes de commit/PR, use a skill [pre-commit-check](.claude/skills/pre-commit-check/SKILL.md); só commite com veredito `PRONTO PARA COMMIT`. Para executar release/hotfix/back-merge autorizado, siga [release](.claude/skills/release/SKILL.md), sem duplicar o procedimento aqui.
