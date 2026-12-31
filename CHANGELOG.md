@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
 ### Changed
 
 - `GET /api/v1/bills/shared` passa a receber o token do link compartilhado pelo header `X-Share-Token`, em vez da query string `token`; a query string deixou de ser aceita (**breaking**, exige implantar junto o release do frontend com os links de compartilhamento baseados em fragmento de URL).
@@ -51,7 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Respostas 401/403/429 e preflights do navegador passam a trazer os cabeçalhos de CORS, em vez de aparecerem no frontend como erro de CORS.
 
-[Unreleased]: https://github.com/vinybisol/bills-backend/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/vinybisol/bills-backend/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/vinybisol/bills-backend/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/vinybisol/bills-backend/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/vinybisol/bills-backend/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/vinybisol/bills-backend/compare/v0.1.1...v0.2.0
