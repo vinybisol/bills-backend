@@ -136,7 +136,7 @@ jobs:
           dotnet build tests/IntegrationTests/Api.IntegrationTests -c Release
           dotnet tests/IntegrationTests/Api.IntegrationTests/bin/Release/net10.0/Api.IntegrationTests.dll $TEST_ARGS --coverage-output "$GITHUB_WORKSPACE/coverage/integration.cobertura.xml"
         env:
-          ConnectionStrings__Neon: "Host=localhost;Port=5432;Database=bills_test;Username=postgres;Password=postgres"
+          ConnectionStrings__Neon: "Host=localhost;Port=5432;Database=bills_test;Username=postgres;Password=postgres;Ssl Mode=Disable"
 
       - name: Upload coverage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

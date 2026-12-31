@@ -36,13 +36,13 @@ public sealed class SharedBillsEndpointTests : IntegrationTestBase
     }
 
     [TestCaseSource(typeof(InvalidStrings), nameof(InvalidStrings.Cases))]
-    public async Task GetSharedBills_WithoutTokenOnParameters_ReturnUnauthorized(string query)
+    public async Task GetSharedBills_WithoutTokenOnParameters_ReturnUnauthorized(string token)
     {
-        // Arrange                
+        // Arrange
         using var client = CreateAuthenticatedClient();
 
         // Act
-        using var response = await client.GetAsync($"{URL}{query}");
+        using var response = await GetWithShareTokenAsync(client, token);
 
         // Assert
         await ProblemAssertions.AssertValidationProblemAsync(response, "Error.Validation");
@@ -62,7 +62,7 @@ public sealed class SharedBillsEndpointTests : IntegrationTestBase
         Assert.That(tokenBody, Is.Not.Null);
 
         // Act
-        using var response = await client.GetAsync($"{URL}?token={tokenBody.Token}");
+        using var response = await GetWithShareTokenAsync(client, tokenBody.Token);
 
         // Assert
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
@@ -84,7 +84,7 @@ public sealed class SharedBillsEndpointTests : IntegrationTestBase
     public async Task GetSharedBills_MalformedToken_ReturnsBadRequest(string token)
     {
         // Act
-        using var response = await Client.GetAsync($"{URL}?token={Uri.EscapeDataString(token)}");
+        using var response = await GetWithShareTokenAsync(Client, token);
 
         // Assert
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
@@ -99,7 +99,7 @@ public sealed class SharedBillsEndpointTests : IntegrationTestBase
         var token = tokenService.Issue(1, timeProvider.GetUtcNow().AddMinutes(-1)).Value.Token;
 
         // Act
-        using var response = await Client.GetAsync($"{URL}?token={token}");
+        using var response = await GetWithShareTokenAsync(Client, token);
 
         // Assert
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
@@ -119,7 +119,7 @@ public sealed class SharedBillsEndpointTests : IntegrationTestBase
         Assert.That(revokeRes.StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
 
         // Act
-        using var response = await Client.GetAsync($"{URL}?token={token}");
+        using var response = await GetWithShareTokenAsync(Client, token);
 
         // Assert
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden));
@@ -134,10 +134,20 @@ public sealed class SharedBillsEndpointTests : IntegrationTestBase
         var token = await CreateTokenAsync(client, person.Id);
 
         // Act
-        using var response = await Client.GetAsync($"{URL}?token={token}");
+        using var response = await GetWithShareTokenAsync(Client, token);
 
         // Assert
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+    }
+
+    /// <summary>Sends a GET to <see cref="URL"/> carrying the share token in the <c>X-Share-Token</c> header.</summary>
+    private static async Task<HttpResponseMessage> GetWithShareTokenAsync(HttpClient client, string? token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, URL);
+        if (token is not null)
+            request.Headers.Add("X-Share-Token", token);
+
+        return await client.SendAsync(request);
     }
 
     private static async Task<string> CreateTokenAsync(HttpClient client, long personId)

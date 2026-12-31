@@ -37,7 +37,7 @@ services:
       target: migrations
     image: vinybisol/bills-backend-migrations:local
     environment:
-      ConnectionStrings__Neon: "Host=db;Port=5432;Database=bills_dev;Username=postgres;Password=postgres"
+      ConnectionStrings__Neon: "Host=db;Port=5432;Database=bills_dev;Username=postgres;Password=postgres;Ssl Mode=Disable"
     restart: "no"
     depends_on:
       db:
@@ -50,7 +50,9 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       # Gss Encryption Mode=Disable: the chiseled image has no libgssapi; avoids a startup log line (see #95).
-      ConnectionStrings__Neon: "Host=db;Port=5432;Database=bills_dev;Username=postgres;Password=postgres;Gss Encryption Mode=Disable"
+      # Ssl Mode=Disable: local PostgreSQL container has no TLS configured (explicit opt-out —
+      # NeonConnectionString otherwise enforces SSL Mode=Require on key-value connection strings).
+      ConnectionStrings__Neon: "Host=db;Port=5432;Database=bills_dev;Username=postgres;Password=postgres;Gss Encryption Mode=Disable;Ssl Mode=Disable"
       SharedPages__Secret: "local-shared-pages-secret-not-used-anywhere-else"
       # Origin of the Angular frontend served locally (ng serve). Required: there is no default
       # in appsettings.json, so the API does not start without it (fail fast).

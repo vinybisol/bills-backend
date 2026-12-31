@@ -82,16 +82,57 @@ public sealed class NeonConnectionStringTests
     }
 
     [Test]
-    public void Normalize_KeyValueString_IsReturnedUnchanged()
+    public void Normalize_KeyValueStringWithoutSslMode_EnforcesSslRequire()
     {
-        // Arrange — local Postgres must not be forced into SSL Mode=Require
-        const string keyValue = "Host=localhost;Database=bills;Username=postgres;Password=postgres";
+        // Arrange
+        const string keyValue = "Host=prod-host;Database=bills;Username=postgres;Password=postgres";
 
         // Act
-        var result = NeonConnectionString.Normalize(keyValue);
+        var builder = Parse(NeonConnectionString.Normalize(keyValue));
 
         // Assert
-        Assert.That(result, Is.EqualTo(keyValue));
+        Assert.That(builder.SslMode, Is.EqualTo(SslMode.Require));
+    }
+
+    [TestCase(SslMode.Allow)]
+    [TestCase(SslMode.Prefer)]
+    public void Normalize_KeyValueStringWithWeakerSslMode_IsBumpedToRequire(SslMode weakerMode)
+    {
+        // Arrange
+        var keyValue = $"Host=prod-host;Database=bills;Username=postgres;Password=postgres;Ssl Mode={weakerMode}";
+
+        // Act
+        var builder = Parse(NeonConnectionString.Normalize(keyValue));
+
+        // Assert
+        Assert.That(builder.SslMode, Is.EqualTo(SslMode.Require));
+    }
+
+    [TestCase(SslMode.VerifyCA)]
+    [TestCase(SslMode.VerifyFull)]
+    public void Normalize_KeyValueStringWithStrongerSslMode_IsReturnedUnchanged(SslMode strongerMode)
+    {
+        // Arrange
+        var keyValue = $"Host=prod-host;Database=bills;Username=postgres;Password=postgres;Ssl Mode={strongerMode}";
+
+        // Act
+        var builder = Parse(NeonConnectionString.Normalize(keyValue));
+
+        // Assert
+        Assert.That(builder.SslMode, Is.EqualTo(strongerMode));
+    }
+
+    [Test]
+    public void Normalize_KeyValueStringWithExplicitSslModeDisable_IsReturnedUnchanged()
+    {
+        // Arrange — local Postgres without TLS must keep working via an explicit opt-out
+        const string keyValue = "Host=localhost;Database=bills;Username=postgres;Password=postgres;Ssl Mode=Disable";
+
+        // Act
+        var builder = Parse(NeonConnectionString.Normalize(keyValue));
+
+        // Assert
+        Assert.That(builder.SslMode, Is.EqualTo(SslMode.Disable));
     }
 
     [TestCase(null)]

@@ -104,9 +104,9 @@ builder.Services
             .AllowAnyHeader()
             .AllowAnyMethod()));
 
-// --- HTTPS: Azure App Service terminates TLS at its front end and forwards plain HTTP with
+// --- HTTPS: the reverse proxy in front of the API terminates TLS and forwards plain HTTP with
 // X-Forwarded-Proto. Only the scheme is trusted (not the client IP or host), so any proxy is
-// accepted. No HTTPS redirection in the API: "HTTPS Only" on the App Service handles it.
+// accepted. No HTTPS redirection in the API: it always runs behind that TLS-terminating proxy.
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders = ForwardedHeaders.XForwardedProto;

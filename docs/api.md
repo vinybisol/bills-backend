@@ -29,7 +29,7 @@ Campos dos `ProblemDetails` emitidos atualmente:
 
 ## Infra
 - `GET /api/v1/health` → resolve/provisiona o app_user e confirma liveness autenticada.
-- `GET /api/v1/health/live` — **anônimo** (sem JWT, não desafia mesmo com token inválido). 200: `{"status": "healthy", "version": "0.2.0+e4f5a6b"}`, sujeito ao rate limit abaixo. Uso: liveness probe (ex.: Azure App Service health check).
+- `GET /api/v1/health/live` — **anônimo** (sem JWT, não desafia mesmo com token inválido). 200: `{"status": "healthy", "version": "0.2.0+e4f5a6b"}`, sujeito ao rate limit abaixo. Uso: liveness probe da hospedagem.
 - `GET /api/v1/health/ready` — **anônimo**. Verifica conectividade com o PostgreSQL e migrations pendentes. Corpo:
   ```json
   {
@@ -74,7 +74,7 @@ Link compartilhável para leitura dos recebíveis de uma pessoa. O token complet
 - `POST /api/v1/persons/access-links` {personId, expiresAt?} → 200 {token}, sem `Location`. `expiresAt` é um instante opcional. 400 `ProblemDetails` (`Error.Validation`) se `personId ≤ 0` ou expiração informada não for futura; 404 se a pessoa não existe/inativa/de outro owner. **São permitidos múltiplos links por pessoa**, sem 409 por esse motivo.
 - `GET /api/v1/persons/access-links` → 200 [{id, personName, expiresAt, revokeAt}] ou **204 se vazia** (#86). Lista do owner, ordenada por `personId`, limitada atualmente a 1000 registros; não filtra por expiração/revogação. A resolução da pessoa usa seu filtro de ativo.
 - `PUT /api/v1/persons/access-links/{id}/revoke` → 204; grava `revoke_at`, sem campo `active`. Repetir a revogação é idempotente. 404 se o link não existe/de outro owner.
-- `GET /api/v1/bills/shared?token=` — **anônimo** (sem JWT). Com link válido, retorna 200 com o objeto de recebíveis mensais descrito em "A receber", restrito à pessoa do link (não booleano). O owner vem do registro do link. O mês corrente é obtido hoje em UTC; adequação à ADR 7 pendente em #91.
+- `GET /api/v1/bills/shared` com o header `X-Share-Token: <token>` — **anônimo** (sem JWT). Com link válido, retorna 200 com o objeto de recebíveis mensais descrito em "A receber", restrito à pessoa do link (não booleano). O owner vem do registro do link. O mês corrente é obtido hoje em UTC; adequação à ADR 7 pendente em #91. O token não vai mais na query string (evita vazamento via logs de acesso/histórico do navegador).
   - Ausente/vazio/só espaços → 400 `ValidationProblem` com `errors["Error.Validation"]`, **não** `errors.token`.
   - Token sem as duas partes esperadas → 400 `ProblemDetails` (`Error.Validation`); token validado sem registro correspondente → 404; link revogado → 403.
   - Token malformado (Base64Url/hexadecimal/JSON inválidos) ou com assinatura inválida → 400 `ProblemDetails` (`Error.Validation`); token expirado → 403 (`Error.Forbidden`). Não há contrato `200 false` para token inválido. Expiração ainda comparada em UTC (#91).
