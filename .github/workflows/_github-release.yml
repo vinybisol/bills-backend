@@ -1,0 +1,42 @@
+name: GitHub Release
+
+# Reusable stage of the tag-triggered release pipeline (ADR 17): kept as a stage called by CD-PROD,
+# not as a workflow triggered by release events. Idempotent: an existing release is left untouched.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Annotated release tag vMAJOR.MINOR.PATCH already validated by the caller.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Create GitHub Release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Create GitHub Release
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          TAG: ${{ inputs.tag }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const tag = process.env.TAG;
+            try {
+              await github.rest.repos.getReleaseByTag({ owner, repo, tag });
+              core.info(`Release ${tag} already exists.`);
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              await github.rest.repos.createRelease({
+                owner, repo, tag_name: tag, name: tag, body: '',
+                draft: false, prerelease: false
+              });
+            }

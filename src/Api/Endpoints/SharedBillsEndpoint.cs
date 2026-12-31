@@ -1,6 +1,7 @@
 using Api.Extensions;
 using Application.Abstractions.Services;
 using Domain.Abstractions.Filters;
+using Microsoft.AspNetCore.Mvc;
 
 namespace Api.Endpoints;
 
@@ -18,7 +19,7 @@ internal static class SharedBillsEndpoint
     }
 
     private static async Task<IResult> GetSharedBills(
-        string? token,
+        [FromHeader(Name = "X-Share-Token")] string? token,
         IPersonAccessLinksService personAccessLinksService,
         IReceivablesService receivablesService,
         ICurrentOwner currentOwner,

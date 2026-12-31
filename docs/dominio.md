@@ -48,7 +48,7 @@ Completa os 12 meses de `*_entry` por molde **recorrente e ativo**, copiando sna
 
 ## Fase 2 (em andamento)
 Objetivo do vínculo por login (`person.app_user_id`): dono vê tudo; pessoa vinculada vê só o que deve (a fatia a-receber). A coluna existe, mas esse fluxo de autorização ainda não está implementado.
-- **Já implementado:** múltiplos links compartilháveis por pessoa, com token assinado, expiração opcional e revogação por `revoke_at`. `GET /api/v1/bills/shared?token=` valida o link e devolve os recebíveis da pessoa no mês corrente. Contrato e débitos de tratamento de token em [API](api.md#links-de-acesso-fase-2-parcial); persistência em [schema](schema.md).
+- **Já implementado:** múltiplos links compartilháveis por pessoa, com token assinado, expiração opcional e revogação por `revoke_at`. `GET /api/v1/bills/shared` (token no header `X-Share-Token`) valida o link e devolve os recebíveis da pessoa no mês corrente. Contrato e débitos de tratamento de token em [API](api.md#links-de-acesso-fase-2-parcial); persistência em [schema](schema.md).
 - **Pendente:** vínculo por login e adequação da orquestração do endpoint à arquitetura (#88).
 
 ## Tempo e datas (ADR 7)

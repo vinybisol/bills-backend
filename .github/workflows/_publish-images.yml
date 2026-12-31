@@ -1,0 +1,152 @@
+name: Publish images
+
+# Reusable stage: builds the API and migrations images once from the triggering commit and
+# publishes them to Artifact Registry (ADR 17). Callers choose the version and the image tag.
+#
+# Repository variables: GCP_PROJECT_ID, GCP_WIF_PROVIDER, GCP_SERVICE_ACCOUNT and
+# GAR_REGISTRY (<host>/<project>/<repository>).
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Assembly version injected into the images (ADR 19).
+        required: true
+        type: string
+      image-tag:
+        description: Tag applied to both images in the registry.
+        required: true
+        type: string
+    outputs:
+      informational:
+        description: Informational version (<version>+<short sha>) served by the API.
+        value: ${{ jobs.publish.outputs.informational }}
+      api-digest:
+        value: ${{ jobs.publish.outputs.api-digest }}
+      migrations-digest:
+        value: ${{ jobs.publish.outputs.migrations-digest }}
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Build and publish images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      GAR_REGISTRY: ${{ vars.GAR_REGISTRY }}
+    outputs:
+      informational: ${{ steps.config.outputs.informational }}
+      api-digest: ${{ steps.api.outputs.digest }}
+      migrations-digest: ${{ steps.migrations.outputs.digest }}
+
+    steps:
+      - name: Validate configuration
+        id: config
+        env:
+          VERSION: ${{ inputs.version }}
+          IMAGE_TAG: ${{ inputs.image-tag }}
+        run: |
+          missing=0
+          for name in GCP_PROJECT_ID GCP_WIF_PROVIDER GCP_SERVICE_ACCOUNT GAR_REGISTRY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Repository variable $name is not set."
+              missing=1
+            fi
+          done
+          if [ -z "$VERSION" ] || [ -z "$IMAGE_TAG" ]; then
+            echo "::error::Inputs version and image-tag are required."
+            missing=1
+          fi
+          [ "$missing" = 0 ] || exit 1
+          echo "registry-host=${GAR_REGISTRY%%/*}" >> "$GITHUB_OUTPUT"
+          echo "informational=${VERSION}+${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout build revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Authenticate to Artifact Registry
+        id: registry-auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          token_format: access_token
+          access_token_lifetime: 3600s
+          workload_identity_provider: ${{ env.GCP_WIF_PROVIDER }}
+          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
+          project_id: ${{ env.GCP_PROJECT_ID }}
+          create_credentials_file: false
+          export_environment_variables: false
+
+      - name: Log in to Artifact Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ steps.config.outputs.registry-host }}
+          username: oauth2accesstoken
+          password: ${{ steps.registry-auth.outputs.access_token }}
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.39.1
+          driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+
+      - name: Build and publish API image
+        id: api
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: final
+          platforms: linux/amd64
+          push: true
+          provenance: mode=max
+          build-args: |
+            VERSION=${{ inputs.version }}
+            INFORMATIONAL_VERSION=${{ steps.config.outputs.informational }}
+          tags: ${{ env.GAR_REGISTRY }}/bills-backend-api:${{ inputs.image-tag }}
+
+      - name: Build and publish migrations image
+        id: migrations
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: migrations
+          platforms: linux/amd64
+          push: true
+          provenance: mode=max
+          build-args: |
+            VERSION=${{ inputs.version }}
+            INFORMATIONAL_VERSION=${{ steps.config.outputs.informational }}
+          tags: ${{ env.GAR_REGISTRY }}/bills-backend-migrations:${{ inputs.image-tag }}
+
+      - name: Verify published image digests
+        env:
+          IMAGE_TAG: ${{ inputs.image-tag }}
+          VERSION: ${{ steps.config.outputs.informational }}
+          API_DIGEST: ${{ steps.api.outputs.digest }}
+          MIGRATIONS_DIGEST: ${{ steps.migrations.outputs.digest }}
+        run: |
+          echo "Build version: \`$VERSION\`" >> "$GITHUB_STEP_SUMMARY"
+          for pair in "api=$API_DIGEST" "migrations=$MIGRATIONS_DIGEST"; do
+            name="${pair%%=*}"
+            expected="${pair#*=}"
+            if ! [[ "$expected" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::Invalid $name image digest."
+              exit 1
+            fi
+            image="$GAR_REGISTRY/bills-backend-$name"
+            actual=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$image:$IMAGE_TAG" | jq -er .digest)
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::Published $name image digest does not match the build."
+              exit 1
+            fi
+            echo "- $name: \`$image:$IMAGE_TAG@$expected\`" >> "$GITHUB_STEP_SUMMARY"
+          done

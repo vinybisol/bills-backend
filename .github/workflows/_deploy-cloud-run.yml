@@ -1,0 +1,157 @@
+name: Deploy to Cloud Run
+
+# Reusable stage: promotes already published images into one environment. Runs the migrations job,
+# deploys a candidate revision without traffic and only promotes it after liveness, version and
+# readiness pass (ADRs 6, 10 and 17). Nothing is built here.
+#
+# Repository variables: GCP_PROJECT_ID, GCP_REGION, GCP_WIF_PROVIDER, GCP_SERVICE_ACCOUNT and
+# GAR_REGISTRY. Environment variables: CLOUD_RUN_SERVICE and CLOUD_RUN_MIGRATION_JOB.
+# An environment-level GCP_SERVICE_ACCOUNT overrides the repository one.
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: GitHub environment that gates and configures the deploy.
+        required: true
+        type: string
+      api-digest:
+        required: true
+        type: string
+      migrations-digest:
+        required: true
+        type: string
+      expected-version:
+        description: Informational version the candidate must report on /health/live (ADR 19).
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy (${{ inputs.environment }})
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 30
+    concurrency:
+      group: cloud-run-${{ inputs.environment }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_REGION: ${{ vars.GCP_REGION }}
+      GCP_WIF_PROVIDER: ${{ vars.GCP_WIF_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      GAR_REGISTRY: ${{ vars.GAR_REGISTRY }}
+      SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
+      MIGRATION_JOB: ${{ vars.CLOUD_RUN_MIGRATION_JOB }}
+
+    steps:
+      - name: Validate configuration
+        env:
+          API_DIGEST: ${{ inputs.api-digest }}
+          MIGRATIONS_DIGEST: ${{ inputs.migrations-digest }}
+          EXPECTED_VERSION: ${{ inputs.expected-version }}
+        run: |
+          missing=0
+          for name in GCP_PROJECT_ID GCP_REGION GCP_WIF_PROVIDER GCP_SERVICE_ACCOUNT GAR_REGISTRY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Variable $name is not set."
+              missing=1
+            fi
+          done
+          for pair in "CLOUD_RUN_SERVICE=$SERVICE" "CLOUD_RUN_MIGRATION_JOB=$MIGRATION_JOB"; do
+            if [ -z "${pair#*=}" ]; then
+              echo "::error::Environment variable ${pair%%=*} is not set."
+              missing=1
+            fi
+          done
+          for digest in "$API_DIGEST" "$MIGRATIONS_DIGEST"; do
+            if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::Invalid image digest '$digest'."
+              missing=1
+            fi
+          done
+          if [ -z "$EXPECTED_VERSION" ]; then
+            echo "::error::Input expected-version is required."
+            missing=1
+          fi
+          [ "$missing" = 0 ] || exit 1
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ env.GCP_WIF_PROVIDER }}
+          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
+          project_id: ${{ env.GCP_PROJECT_ID }}
+
+      - name: Set up Google Cloud CLI
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        with:
+          version: '550.0.0'
+          project_id: ${{ env.GCP_PROJECT_ID }}
+
+      - name: Apply migrations
+        env:
+          DIGEST: ${{ inputs.migrations-digest }}
+        run: |
+          gcloud run jobs update "$MIGRATION_JOB" \
+            --project "$GCP_PROJECT_ID" --region "$GCP_REGION" \
+            --image "$GAR_REGISTRY/bills-backend-migrations@$DIGEST" \
+            --tasks 1 --parallelism 1 --max-retries 0 --quiet
+          gcloud run jobs execute "$MIGRATION_JOB" \
+            --project "$GCP_PROJECT_ID" --region "$GCP_REGION" --wait --quiet
+
+      - name: Deploy candidate without traffic
+        id: candidate
+        env:
+          DIGEST: ${{ inputs.api-digest }}
+        run: |
+          gcloud run deploy "$SERVICE" \
+            --project "$GCP_PROJECT_ID" --region "$GCP_REGION" \
+            --image "$GAR_REGISTRY/bills-backend-api@$DIGEST" \
+            --no-traffic --tag candidate --quiet
+          if ! candidate=$(gcloud run services describe "$SERVICE" \
+            --project "$GCP_PROJECT_ID" --region "$GCP_REGION" \
+            --format=json | jq -er '.status.traffic[] | select(.tag == "candidate") | [.url, .revisionName] | @tsv'); then
+            echo "::error::Could not retrieve the candidate revision."
+            exit 1
+          fi
+          IFS=$'\t' read -r url revision <<< "$candidate"
+          if [ -z "$url" ] || [ -z "$revision" ]; then
+            echo "::error::Candidate URL or revision is missing."
+            exit 1
+          fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+
+      - name: Verify candidate liveness and readiness
+        env:
+          URL: ${{ steps.candidate.outputs.url }}
+          EXPECTED_VERSION: ${{ inputs.expected-version }}
+        run: |
+          for attempt in $(seq 1 10); do
+            if curl --fail --silent --show-error --connect-timeout 5 --max-time 10 \
+                "$URL/api/v1/health/live" | jq -e --arg version "$EXPECTED_VERSION" '.version == $version' > /dev/null \
+              && curl --fail --silent --show-error --connect-timeout 5 --max-time 10 \
+                "$URL/api/v1/health/ready" > /dev/null; then
+              exit 0
+            fi
+            echo "Candidate not ready on attempt $attempt."
+            sleep 10
+          done
+          echo "::error::Candidate did not become ready with the expected version."
+          exit 1
+
+      - name: Promote verified revision
+        env:
+          REVISION: ${{ steps.candidate.outputs.revision }}
+          VERSION: ${{ inputs.expected-version }}
+        run: |
+          gcloud run services update-traffic "$SERVICE" \
+            --project "$GCP_PROJECT_ID" --region "$GCP_REGION" \
+            --to-revisions "$REVISION=100" --quiet
+          echo "Deployed revision \`$REVISION\` with version \`$VERSION\`." >> "$GITHUB_STEP_SUMMARY"

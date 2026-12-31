@@ -53,14 +53,14 @@ Detalhes e o padrão para novas features em [Arquitetura](docs/arquitetura.md).
 - `docs/dominio.md` — regras e conceitos do domínio.
 - `docs/schema.md` — modelo de dados e schema.
 - `docs/decisoes.md` — índice das ADRs (as regras do projeto), decisões específicas e pendências código × ADR.
-- `docs/fluxo-git.md` — cola da sequência feature → develop → main → tag → back-merge e das proteções no GitHub.
+- `docs/fluxo-git.md` — regras de branch, release e deploy: sequência, proteções no GitHub, pipelines, gate e tratamento de falhas.
 - `CHANGELOG.md` — mudanças observáveis por versão (Keep a Changelog; versão = tag anotada `vX.Y.Z`, SemVer).
 
 ## 🔀 Fluxo de trabalho
 
 - Branches: `feature/<nome>` a partir de `develop` (squash no merge); `hotfix/<nome>` a partir de `main`; `develop` → `main` e back-merge `main` → `develop` sempre com merge commit. Rulesets e o check `Branch policy` bloqueiam origens e métodos fora dessa regra; veja a [cola do fluxo](docs/fluxo-git.md).
 - PR com mudança observável pelo consumidor adiciona a entrada em `CHANGELOG.md` › `[Unreleased]`.
-- Releases: tag anotada `vX.Y.Z` no `main` (SemVer escolhido pelas categorias do changelog). A [skill release](.claude/skills/release/SKILL.md) concentra o procedimento; [decisões e pendências](docs/decisoes.md) distingue as regras da automação ainda não implementada.
+- Releases: tag anotada `vX.Y.Z` em `main`, com a versão preparada no changelog. Regras em [fluxo Git, release e deploy](docs/fluxo-git.md); a [skill release](.claude/skills/release/SKILL.md) concentra o procedimento.
 
 ## ⚙️ Configuração por ambiente
 
@@ -68,17 +68,18 @@ O `src/Api/appsettings.json` versionado só contém valores comuns a todos os am
 
 | Chave | Variável de ambiente | Descrição |
 |---|---|---|
-| `ConnectionStrings:Neon` | `ConnectionStrings__Neon` | Connection string do PostgreSQL (Neon: string do **pooler**, URI com SSL). Segredo. |
+| `ConnectionStrings:Neon` | `ConnectionStrings__Neon` | Connection string do PostgreSQL com SSL. Na API, string Neon **com pooler**; no job de migrations, string **direta, sem pooler**. Segredo. `NeonConnectionString` força `SSL Mode=Require` (URI ou key-value) quando o modo não é informado ou é mais fraco (`Disable`/`Allow`/`Prefer`); o único jeito de rodar sem TLS é informar explicitamente `Ssl Mode=Disable` (usado só no PostgreSQL local do `compose.yml`/CI). **Nunca** definir `Ssl Mode=Disable` em produção. |
 | `SharedPages:Secret` | `SharedPages__Secret` | Segredo dos links compartilhados. Segredo; um valor forte e distinto por ambiente. |
 | `Cors:AllowedOrigins` | `Cors__AllowedOrigins__0`, `Cors__AllowedOrigins__1`, ... | Origens do frontend liberadas por CORS: `scheme://host[:port]`, sem curinga, caminho ou barra final. |
+| `AllowedHosts` | `AllowedHosts` | Validação do header `Host` pelo middleware do ASP.NET Core. `appsettings.json` versiona `"*"` (sem restrição); em produção, recomenda-se restringir ao domínio real da API — `appsettings.Production.example.json` traz o exemplo. Não é obrigatório/validado na subida (ao contrário das chaves acima). |
 
 - **Local:** copie `src/Api/appsettings.Development.example.json` para `src/Api/appsettings.Development.json` (git-ignored) e ajuste. O frontend Angular roda em `http://localhost:4200`.
-- **Cloud Run:** configure as variáveis nos serviços `bills-backend-api-dev` e `bills-backend-api` e as conexões de migrations nos jobs `bills-backend-migration-dev` e `bills-backend-migration`, com bancos separados. Não registre segredos no repositório. O modelo `src/Api/appsettings.Production.example.json` lista as chaves da API.
+- **Produção/homologação:** configure as variáveis nos serviços `bills-backend-api-dev` e `bills-backend-api` e as conexões de migrations nos jobs `bills-backend-migration-dev` e `bills-backend-migration`, com bancos separados. Cada ambiente tem dois segredos de conexão Neon: **com pooler**, usado pelo serviço da API, e **direto, sem pooler**, usado pelo job de migrations (o lock de migrations do EF Core não é confiável atrás do PgBouncer em modo transação). Não registre segredos no repositório. O modelo `src/Api/appsettings.Production.example.json` lista as chaves da API.
 - Arquivos `appsettings.<Ambiente>.json` e `*.example.json` **nunca** são publicados nem entram na imagem Docker (`Api.csproj`/`.dockerignore`): o deploy leva só o `appsettings.json`.
 
 ## 🛠️ Execução local
 
-Pré-requisitos: SDK .NET compatível com `net10.0` e MTP, PostgreSQL e, para os comandos EF, `dotnet-ef` na versão exata de `Microsoft.EntityFrameworkCore.Design` em `Directory.Packages.props`. Confira com `dotnet ef --version`; se necessário, instale/atualize a ferramenta com `--version <versao-exata>`. O pinning do SDK local/CI está pendente na #94.
+Pré-requisitos: SDK .NET compatível com `net10.0` e MTP, PostgreSQL e, para os comandos EF, `dotnet-ef` na versão exata de `Microsoft.EntityFrameworkCore.Design` em `Directory.Packages.props`. Confira com `dotnet ef --version`; se necessário, instale/atualize a ferramenta com `--version <versao-exata>`. O CI fixa o SDK do `Dockerfile`; o pinning do SDK local (`global.json`) está pendente na #94.
 
 Os exemplos de configuração de variável abaixo usam **PowerShell**. Se Docker estiver no WSL, use `wsl -e docker ...` para os comandos Docker. Não é necessário mudar o banco-alvo dos comandos EF executados no host.
 
@@ -91,11 +92,20 @@ O frontend Angular local (`ng serve`, `http://localhost:4200`) é liberado por C
 
 A imagem (`Dockerfile`) usa bases fixadas por digest, roda como usuário não-root e recebe a versão por `--build-arg VERSION=X.Y.Z` (padrão `0.0.0-local`), exposta em `/api/v1/health/live`. Para integração use o banco separado de `compose.test.yml`, conforme [Testes](docs/testes.md#banco-para-integração).
 
-**Imagens para teste:** o workflow `Docker Image CI` publica as imagens da API e de migrations no Artifact Registry em pushes para `feature/*` ou execução manual. Cada execução usa uma versão de CI exclusiva, não uma versão de release. O workflow confere os digests publicados e apresenta as referências no resumo. Use o digest, não apenas a tag, ao selecionar uma imagem.
+**Imagens para teste:** imagens da API e de migrations são publicadas no registro de imagens pelo CD-DEV (tag `dev-<sha>`). Use o digest, não apenas a tag, ao selecionar uma imagem.
 
-A imagem de migrations contém o `efbundle` self-contained e usa `ConnectionStrings__Neon` no ambiente do container, sem parâmetros de inicialização. Para Neon, configure uma conexão **direta, sem pooler**, com TLS e credenciais próprias para migrations; não grave nem imprima o segredo. A versão da aplicação é gravada no bundle e no label OCI `org.opencontainers.image.version`; `efbundle --version` informa a versão do EF Core. A integração do bundle à release aguarda validação no primeiro CD-PROD (#85).
+A imagem de migrations contém o `efbundle` self-contained e usa `ConnectionStrings__Neon` no ambiente do container, sem parâmetros de inicialização. Em produção, o job recebe o segredo da conexão Neon **direta, sem pooler**, do seu ambiente, com TLS; não grave nem imprima o segredo. A versão da aplicação é gravada no bundle e no label OCI `org.opencontainers.image.version`; `efbundle --version` informa a versão do EF Core.
 
-**Deploy no Cloud Run:** o CD-DEV publica imagens identificadas pelo commit no Artifact Registry. O CD-PROD versionado publica imagens pela tag anotada e cria a GitHub Release após a publicação; ele passa a valer após sua integração em `main`. Ambos executam o CI e, depois, o job de migrations antes de implantar uma revisão candidata sem tráfego; a revisão só é promovida após conferir liveness, versão e readiness. Os serviços e jobs devem existir, com configuração e permissões já provisionadas. Uma falha interrompe o fluxo; se a migration falhar, investigue o estado do banco antes de uma nova tentativa. O primeiro deploy de produção no Cloud Run ainda precisa ser validado.
+**Deploy em produção:** pipelines, gate de readiness e tratamento de falhas estão em [fluxo Git, release e deploy](docs/fluxo-git.md). Os CDs compõem os workflows reutilizáveis `_publish-images.yml`, `_deploy-cloud-run.yml` e `_github-release.yml`. A infraestrutura roda no Google Cloud (GCP); as variáveis específicas do provedor estão documentadas na tabela abaixo.
+
+Os workflows leem a infraestrutura de variáveis do GitHub (não são segredos), validadas no início de cada etapa; faltando alguma, a execução falha:
+
+| Escopo | Variáveis |
+|---|---|
+| Repositório | `GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WIF_PROVIDER`, `GCP_SERVICE_ACCOUNT`, `GAR_REGISTRY` (`<host>/<projeto>/<repositório>`) |
+| Environments `development` e `production` | `CLOUD_RUN_SERVICE`, `CLOUD_RUN_MIGRATION_JOB`; opcionalmente `GCP_SERVICE_ACCOUNT`, que substitui a do repositório no deploy |
+
+Os serviços e jobs devem existir, com configuração e permissões já provisionadas.
 
 **Sem Docker:**
 
