@@ -68,12 +68,13 @@ O `src/Api/appsettings.json` versionado só contém valores comuns a todos os am
 
 | Chave | Variável de ambiente | Descrição |
 |---|---|---|
-| `ConnectionStrings:Neon` | `ConnectionStrings__Neon` | Connection string do PostgreSQL com SSL. Na API, string Neon **com pooler**; no job de migrations, string **direta, sem pooler**. Segredo. |
+| `ConnectionStrings:Neon` | `ConnectionStrings__Neon` | Connection string do PostgreSQL com SSL. Na API, string Neon **com pooler**; no job de migrations, string **direta, sem pooler**. Segredo. `NeonConnectionString` força `SSL Mode=Require` (URI ou key-value) quando o modo não é informado ou é mais fraco (`Disable`/`Allow`/`Prefer`); o único jeito de rodar sem TLS é informar explicitamente `Ssl Mode=Disable` (usado só no PostgreSQL local do `compose.yml`/CI). **Nunca** definir `Ssl Mode=Disable` em produção. |
 | `SharedPages:Secret` | `SharedPages__Secret` | Segredo dos links compartilhados. Segredo; um valor forte e distinto por ambiente. |
 | `Cors:AllowedOrigins` | `Cors__AllowedOrigins__0`, `Cors__AllowedOrigins__1`, ... | Origens do frontend liberadas por CORS: `scheme://host[:port]`, sem curinga, caminho ou barra final. |
+| `AllowedHosts` | `AllowedHosts` | Validação do header `Host` pelo middleware do ASP.NET Core. `appsettings.json` versiona `"*"` (sem restrição); em produção, recomenda-se restringir ao domínio real da API — `appsettings.Production.example.json` traz o exemplo. Não é obrigatório/validado na subida (ao contrário das chaves acima). |
 
 - **Local:** copie `src/Api/appsettings.Development.example.json` para `src/Api/appsettings.Development.json` (git-ignored) e ajuste. O frontend Angular roda em `http://localhost:4200`.
-- **Cloud Run:** configure as variáveis nos serviços `bills-backend-api-dev` e `bills-backend-api` e as conexões de migrations nos jobs `bills-backend-migration-dev` e `bills-backend-migration`, com bancos separados. Cada ambiente tem dois segredos de conexão Neon: **com pooler**, usado pelo serviço da API, e **direto, sem pooler**, usado pelo job de migrations (o lock de migrations do EF Core não é confiável atrás do PgBouncer em modo transação). Não registre segredos no repositório. O modelo `src/Api/appsettings.Production.example.json` lista as chaves da API.
+- **Produção/homologação:** configure as variáveis nos serviços `bills-backend-api-dev` e `bills-backend-api` e as conexões de migrations nos jobs `bills-backend-migration-dev` e `bills-backend-migration`, com bancos separados. Cada ambiente tem dois segredos de conexão Neon: **com pooler**, usado pelo serviço da API, e **direto, sem pooler**, usado pelo job de migrations (o lock de migrations do EF Core não é confiável atrás do PgBouncer em modo transação). Não registre segredos no repositório. O modelo `src/Api/appsettings.Production.example.json` lista as chaves da API.
 - Arquivos `appsettings.<Ambiente>.json` e `*.example.json` **nunca** são publicados nem entram na imagem Docker (`Api.csproj`/`.dockerignore`): o deploy leva só o `appsettings.json`.
 
 ## 🛠️ Execução local
@@ -91,11 +92,11 @@ O frontend Angular local (`ng serve`, `http://localhost:4200`) é liberado por C
 
 A imagem (`Dockerfile`) usa bases fixadas por digest, roda como usuário não-root e recebe a versão por `--build-arg VERSION=X.Y.Z` (padrão `0.0.0-local`), exposta em `/api/v1/health/live`. Para integração use o banco separado de `compose.test.yml`, conforme [Testes](docs/testes.md#banco-para-integração).
 
-**Imagens para teste:** imagens da API e de migrations são publicadas no Artifact Registry pelo CD-DEV (tag `dev-<sha>`). Use o digest, não apenas a tag, ao selecionar uma imagem.
+**Imagens para teste:** imagens da API e de migrations são publicadas no registro de imagens pelo CD-DEV (tag `dev-<sha>`). Use o digest, não apenas a tag, ao selecionar uma imagem.
 
-A imagem de migrations contém o `efbundle` self-contained e usa `ConnectionStrings__Neon` no ambiente do container, sem parâmetros de inicialização. No Cloud Run, o job recebe o segredo da conexão Neon **direta, sem pooler**, do seu ambiente, com TLS; não grave nem imprima o segredo. A versão da aplicação é gravada no bundle e no label OCI `org.opencontainers.image.version`; `efbundle --version` informa a versão do EF Core.
+A imagem de migrations contém o `efbundle` self-contained e usa `ConnectionStrings__Neon` no ambiente do container, sem parâmetros de inicialização. Em produção, o job recebe o segredo da conexão Neon **direta, sem pooler**, do seu ambiente, com TLS; não grave nem imprima o segredo. A versão da aplicação é gravada no bundle e no label OCI `org.opencontainers.image.version`; `efbundle --version` informa a versão do EF Core.
 
-**Deploy no Cloud Run:** pipelines, gate de readiness e tratamento de falhas estão em [fluxo Git, release e deploy](docs/fluxo-git.md). Os CDs compõem os workflows reutilizáveis `_publish-images.yml`, `_deploy-cloud-run.yml` e `_github-release.yml`.
+**Deploy em produção:** pipelines, gate de readiness e tratamento de falhas estão em [fluxo Git, release e deploy](docs/fluxo-git.md). Os CDs compõem os workflows reutilizáveis `_publish-images.yml`, `_deploy-cloud-run.yml` e `_github-release.yml`. A infraestrutura roda no Google Cloud (GCP); as variáveis específicas do provedor estão documentadas na tabela abaixo.
 
 Os workflows leem a infraestrutura de variáveis do GitHub (não são segredos), validadas no início de cada etapa; faltando alguma, a execução falha:
 

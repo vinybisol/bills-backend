@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `GET /api/v1/bills/shared` passa a receber o token do link compartilhado pelo header `X-Share-Token`, em vez da query string `token`; a query string deixou de ser aceita (**breaking**, exige implantar junto o release do frontend com os links de compartilhamento baseados em fragmento de URL).
+
+### Security
+
+- Connection strings no formato chave-valor passam a ter `SSL Mode=Require` reforçado automaticamente, a menos que `SSL Mode` já esteja definido explicitamente como `Disable`.
+- O token do link compartilhado deixa de aparecer na URL das requisições e, por consequência, em logs.
+
 ## [0.2.2] - 2026-12-20
 
 ### Changed
